@@ -1,0 +1,6 @@
+# The exact versions the server runs (12/4/2026). Upgrade on purpose: change a version, test, then deploy.
+discord.py==2.7.1
+gspread==6.2.1
+python-dotenv==1.2.4
+aiohttp==3.14.4
+pillow==13.0.0

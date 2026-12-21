@@ -1,0 +1,22 @@
+# secrets - never commit these
+.env
+.env.*
+!.env.example
+service_account.json
+
+# bot state / caches (they live on the server)
+bot/*.json
+bot/*.db
+bot/*.png
+bot/bot.py.bak*
+bot/bot.py.before*
+__pycache__/
+*.pyc
+*.log
+
+# website build output
+node_modules/
+.next/
+.vercel/
+bot/ms_token.json
+ms_token.json
