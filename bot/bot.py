@@ -19558,7 +19558,7 @@ class DaySignupButton(discord.ui.DynamicItem[discord.ui.Button],
 # (12/17) Exodus: who's STAYING over Exodus signs up on a panel AL Bot posts once in the AL server's announcements
 # channel. Allshouse gets one DM with the whole list, edited as people sign up / come off.
 EXODUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exodus.json")
-EXODUS_CHANNEL = 1468001918797221983   # 📣︱announcements, 336 TRS Airman Leader Corps
+EXODUS_CHANNEL = int(os.getenv("EXODUS_CHANNEL", "0") or 0)   # the AL server's announcements channel (.env)
 EXODUS_TO = "Allshouse"                # gets the list (by roster name - their linked Discord)
 _exodus_lock = threading.Lock()
 
