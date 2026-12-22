@@ -1,4 +1,3 @@
-// The Tools and Teams pages: the same tool list from the bot, split by group (Teams = the team tools, Tools = the rest).
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/session";
 import { botJson } from "@/lib/bot";
