@@ -1,6 +1,6 @@
 # Roster logic simulator
 
-Runs the bot's real roster code against the live sheet with **every write blocked** (harness.py), then checks the
+Runs the bot's real roster code against the live sheet with every write blocked (harness.py), then checks the
 result with the bot's own `roster_errors` plus stricter checks.
 
 Run from `bot/` (it needs `.env` and `service_account.json` there). For accurate results first copy the server's
