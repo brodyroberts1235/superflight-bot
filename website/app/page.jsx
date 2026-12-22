@@ -58,7 +58,6 @@ export default async function Home({ searchParams }) {
     );
   }
 
-  // right after a Discord sign-in, once: offer to link Google (if it's set up and they haven't)
   let offerGoogle = false;
   if (googleOn() && (await cookies()).get(PROMPT_COOKIE)) {
     try {
