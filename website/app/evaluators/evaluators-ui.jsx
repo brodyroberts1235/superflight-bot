@@ -13,13 +13,12 @@ async function call(body) {
   return { ok: r.ok, data, text: data.error || (data.messages || []).join("\n") || (r.ok ? "Done." : "Something went wrong.") };
 }
 
-// the Morning / Afternoon box text -> a color
 const tone = (s) => {
   const t = (s || "").toLowerCase();
   if (!t) return "";
-  if (t.startsWith("marching") || t === "good") return "good";   // free to be picked / marching
-  if (t.startsWith("evaluating")) return "warn";                 // already evaluating
-  return "bad";                                                   // not on roster, skipping, or a Status (SIA, AFI...)
+  if (t.startsWith("marching") || t === "good") return "good";
+  if (t.startsWith("evaluating")) return "warn";
+  return "bad";
 };
 
 export default function EvaluatorsUI({ initial, names }) {
@@ -27,13 +26,12 @@ export default function EvaluatorsUI({ initial, names }) {
   const [list, setList] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
-  const [drag, setDrag] = useState(null); // index of the row being dragged
+  const [drag, setDrag] = useState(null);
   const [add, setAdd] = useState("");
-  const [sure, setSure] = useState(null); // name waiting for "Yes, remove"
+  const [sure, setSure] = useState(null);
   const rows = useRef([]);
   const sig = (l) => l.map((e) => `${e.priority ? "*" : ""}${e.name}`).join("|");
   const dirty = sig(list) !== sig(saved);
-  // Priority evaluators always sit at the top (in the order they're picked); everyone else is picked at random
   const sorted = (l) => [...l.filter((e) => e.priority), ...l.filter((e) => !e.priority)];
   const nPri = list.filter((e) => e.priority).length;
 
@@ -42,8 +40,6 @@ export default function EvaluatorsUI({ initial, names }) {
     const next = [...list];
     const [it] = next.splice(from, 1);
     next.splice(to, 0, it);
-    // dropped among the Priority names = Priority; among the random ones = not (it takes the status of the name
-    // just above it - at the very top, of the name below)
     const at = next.indexOf(it), above = next[at - 1], below = next[at + 1];
     const pri = above ? !!above.priority : below ? !!below.priority : !!it.priority;
     const fixed = sorted(next.map((e) => (e === it ? { ...e, priority: pri } : e)));
@@ -55,12 +51,10 @@ export default function EvaluatorsUI({ initial, names }) {
     const it = list[i];
     const rest = list.filter((_, j) => j !== i);
     const pri = rest.filter((e) => e.priority), others = rest.filter((e) => !e.priority);
-    // made Priority: goes to the bottom of the Priority list; taken off: back with the random ones
     setList(it.priority ? [...pri, { ...it, priority: false }, ...others] : [...pri, { ...it, priority: true }, ...others]);
     setRes(null);
   };
 
-  // pointer drag (mouse and phones): hold the handle, move over another row, let go
   function onDown(e, i) {
     e.preventDefault();
     setDrag(i);
