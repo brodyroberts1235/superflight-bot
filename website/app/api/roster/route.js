@@ -1,5 +1,3 @@
-// A roster picture (drawn by the bot from the sheet, like the ones in #rosters). The bot only redraws it when the
-// roster changed; the browser keeps its copy and asks "still current?" (ETag) - a quick 304 when it is.
 import { currentUser } from "@/lib/session";
 import { bot } from "@/lib/bot";
 
