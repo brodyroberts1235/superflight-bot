@@ -1,23 +1,17 @@
-// Optional "Sign in with Google", linked to a Discord account. A Google account is linked only while that person
-// is signed in with Discord (the bot keeps the links, by Google's permanent account id 'sub'), and signing in with
-// Google opens that same account - it never makes a new one. Hidden until GOOGLE_CLIENT_ID / _SECRET are set.
 import crypto from "node:crypto";
 
 export const SITE = (process.env.SITE_URL || "https://336superflight.com").replace(/\/$/, "");
 export const REDIRECT_URI = `${SITE}/api/auth/google/callback`;
 export const STATE_COOKIE = "sf_gstate";
-export const PROMPT_COOKIE = "sf_gprompt"; // set at Discord sign-in: the one-time 'link Google?' banner
+export const PROMPT_COOKIE = "sf_gprompt";
 
 export const googleOn = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
-// shortcut: local tests point these at a fake Google (GOOGLE_TEST_SERVER); ignored in production builds
 const TEST = process.env.NODE_ENV !== "production" ? process.env.GOOGLE_TEST_SERVER : undefined;
 const AUTH_URL = TEST ? `${TEST}/auth` : "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = TEST ? `${TEST}/token` : "https://oauth2.googleapis.com/token";
 const USERINFO_URL = TEST ? `${TEST}/userinfo` : "https://openidconnect.googleapis.com/v1/userinfo";
 
-// The state value goes to Google and back; the cookie holds it with what was asked for ('link' / 'signin') and,
-// for a link, who was signed in - so a callback that didn't start here (CSRF), or for someone else, is refused.
 export function newState(mode, uid = "") {
   const state = crypto.randomBytes(16).toString("hex");
   return { state, cookie: `${state}.${mode}.${uid}` };
@@ -42,7 +36,6 @@ export function authUrl(state) {
   return u.toString();
 }
 
-// code -> {sub, email}: straight from Google over HTTPS with our client secret (so no token signature to check)
 export async function googleAccount(code) {
   const tok = await fetch(TOKEN_URL, {
     method: "POST",
