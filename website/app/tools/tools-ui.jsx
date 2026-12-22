@@ -9,7 +9,6 @@ const GROUP_ORDER = ["Teams", "Events", "People", "Roster", "Evals", "Drill team
 const GROUP_ICON = { Teams: "🤝", Events: "📅", People: "👤", Roster: "📋", Evals: "✅", "Drill team": "🎖️", "AL team": "🐺", Announcements: "📣", Troll: "😈", Settings: "⚙️" };
 const icon = (g) => GROUP_ICON[g] || "🛠️";
 
-// several people at once: type a name, pick it - it becomes a chip (✕ takes it off). The answer is 'A, B, C'.
 function PeoplePicker({ f, value, onChange, names }) {
   const [typed, setTyped] = useState("");
   const picked = String(value || "").split(",").map((x) => x.trim()).filter(Boolean);
@@ -35,7 +34,6 @@ function PeoplePicker({ f, value, onChange, names }) {
         </div>
       )}
       <NameInput value={typed} onChange={(v) => {
-        // picking from the list (an exact name) adds it straight away
         if (pool.includes(v)) addOne(v); else setTyped(v);
       }} options={pool} placeholder={picked.length ? "Add another…" : "Start typing a name"} />
       {f.options && f.options.length > 0 && picked.length < f.options.length && (
@@ -47,10 +45,7 @@ function PeoplePicker({ f, value, onChange, names }) {
   );
 }
 
-// (12/3) 'each': one dropdown next to every choice ticked in another (multi) field - e.g. the officer who passed EACH
-// requirement. The answer is JSON {choice: pick}. optionsBy = each choice's own options; else f.options for all.
 function EachField({ f, value, onChange, vals, names }) {
-  // the requirement's own copy of the old picker (officer chips / signer buttons), labeled with that requirement
   const picks = String(vals[f.dependsOn] || "").split(",").map((x) => x.trim()).filter(Boolean);
   let cur = {};
   try { cur = value ? JSON.parse(value) : {}; } catch { cur = {}; }
@@ -75,9 +70,6 @@ function EachField({ f, value, onChange, vals, names }) {
 
 function Field({ f: field, value, onChange, vals = {}, names = [] }) {
   if (field.kind === "each") return <EachField f={field} value={value} onChange={onChange} vals={vals} names={names} />;
-  // a dropdown whose choices depend on another answer (the channels of the server picked above)
-  // intersect: the other answer is several picks ('A, B') - only the choices that work for ALL of them
-  // (e.g. only the people who can sign off every requirement ticked)
   let f = field;
   if (field.dependsOn) {
     const by = field.optionsBy || {};
@@ -88,7 +80,6 @@ function Field({ f: field, value, onChange, vals = {}, names = [] }) {
       f = { ...field, options: opts,
             help: !picks.length ? "Tick the requirement(s) first" : !opts.length ? "Nobody can sign off all of those together. Record them separately" : field.help };
     } else if (Array.isArray(field.dependsOn)) {
-      // several answers together (a name AND a date): the key is 'name|date', lowercased; a blank date = all of theirs
       const parts = field.dependsOn.map((k) => String(vals[k] || "").trim().toLowerCase());
       const opts = parts[0] ? (by[parts.join("|")] || []) : [];
       f = { ...field, options: opts,
@@ -102,14 +93,12 @@ function Field({ f: field, value, onChange, vals = {}, names = [] }) {
   if (f.kind === "multi") {
     const on = new Set(String(value || "").split(",").map((x) => x.trim()).filter(Boolean));
     const flip = (o) => { const n = new Set(on); n.has(o) ? n.delete(o) : n.add(o); onChange(f.options.filter((x) => n.has(x)).join(", ")); };
-    // a grid of tick-boxes: each choice gets room for its whole name, and what's picked is plain to see
     const btn = (o) => (
       <button type="button" key={o} className={`chip${on.has(o) ? " on" : ""}`} aria-pressed={on.has(o)} onClick={() => flip(o)}>
         <span className="chip-box" aria-hidden="true">{on.has(o) ? "✓" : ""}</span>
         <span className="chip-text">{o}</span>
       </button>
     );
-    // groups: the choices under headings (AL requirements by the rope they're for)
     const groups = (f.groups || []).map(([g, opts]) => [g, opts.filter((o) => f.options.includes(o))]).filter(([, o]) => o.length);
     const rope = (g) => (/red/i.test(g) ? "red" : /yellow/i.test(g) ? "yellow" : /green/i.test(g) ? "green" : /clear/i.test(g) ? "clear" : "");
     const count = on.size;
@@ -130,7 +119,6 @@ function Field({ f: field, value, onChange, vals = {}, names = [] }) {
     );
   }
   if (f.kind === "names") return <PeoplePicker f={f} value={value} onChange={onChange} names={names} />;
-  // a short choice (Morning / Afternoon, Excused / Unexcused, Add / Remove...): one tap on a button, not a dropdown
   if (f.kind === "select" && !(f.groups && f.groups.length) && f.options.length >= 2 && f.options.length <= 4
       && f.options.every((o) => String(o).length <= 34)) {
     return (
@@ -142,7 +130,6 @@ function Field({ f: field, value, onChange, vals = {}, names = [] }) {
                     onClick={() => onChange(value === o && !f.required ? "" : o)}>{o}</button>
           ))}
         </div>
-        {/* (keeps the browser's 'fill this in' check for a required choice) */}
         {f.required && <input className="seg-req" tabIndex={-1} aria-hidden="true" value={value || ""} required
                               onChange={() => {}} />}
         {f.help && <small className="hint-sm">{f.help}</small>}
@@ -167,7 +154,6 @@ function Field({ f: field, value, onChange, vals = {}, names = [] }) {
   } else if (f.kind === "textarea") {
     input = <textarea {...common} rows={4} />;
   } else if (f.kind === "name" || f.kind === "discord") {
-    // autofill: roster names - or, for a Discord account, the server's members (username, with their display name)
     input = <NameInput id={`f-${f.key}`} value={value} onChange={onChange} required={f.required}
                        options={f.kind === "discord" ? f.options : names} labels={f.labels || {}}
                        placeholder={f.kind === "discord" ? "Start typing their Discord name" : "Start typing a name"} />;
@@ -211,7 +197,6 @@ function ToolForm({ tool, onClose, names }) {
     }
     setBusy(false);
     setSure(false);
-    // the answer shows at the top of the card - bring it into view
     requestAnimationFrame(() => document.querySelector(".tool-open")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
@@ -233,7 +218,6 @@ function ToolForm({ tool, onClose, names }) {
           {tool.fields.map((f) => (
             <Field key={f.key} f={f} value={vals[f.key]} vals={vals} names={names} onChange={(v) => {
               const next = { ...vals, [f.key]: v };
-              // a new server: its channel list is different - start the channel over
               tool.fields.forEach((x) => { if (x.kind === "each") return; if (x.dependsOn === f.key || (Array.isArray(x.dependsOn) && x.dependsOn.includes(f.key))) next[x.key] = ""; });
               setVals(next);
               setSure(false);
@@ -281,19 +265,15 @@ function Tile({ t, pinned, onPin, onOpen }) {
 }
 
 export default function ToolsUI({ tools, names, pins: startPins = [] }) {
-  // the open tool lives in the address (/tools?tool=skip): clicking the Tools / Drill team tab - or Back - goes
-  // straight back to the list of tools
   const path = usePathname();
   const open = useSearchParams().get("tool");
   const setOpen = (id) => {
-    // (the browser's own history: the page already has every tool, so nothing is fetched again)
     window.history.pushState(null, "", id ? `${path}?tool=${encodeURIComponent(id)}` : path);
     if (id) window.scrollTo({ top: 0 });
   };
   const [q, setQ] = useState("");
   const [pins, setPins] = useState(startPins);
   const groups = useMemo(() => {
-    // every word typed must match the title, description, group or the Discord command (like "/roster link")
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const shown = tools.filter((t) => {
       const hay = `${t.title} ${t.desc} ${t.group} ${t.keywords || ""}`.toLowerCase();
@@ -306,11 +286,9 @@ export default function ToolsUI({ tools, names, pins: startPins = [] }) {
     return pinned.length ? [["Pinned", pinned], ...out] : out;
   }, [tools, q, pins]);
   const current = tools.find((t) => t.id === open);
-  // tools that open a whole page (Ceremony, Duties, Flag...): also listed up top so they're easy to find
   const pages = tools.filter((t) => t.href);
   const anchor = (g) => `g-${g.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
 
-  // saved on the bot's server for this Discord account - there every time you sign in, on any device
   async function togglePin(id) {
     const on = !pins.includes(id);
     const before = pins;
