@@ -11,18 +11,17 @@ export default function HistoryUI({ entries, can, reqs = {}, me }) {
   const [kind, setKind] = useState("All");
   const [mine, setMine] = useState(false);
   const [shown, setShown] = useState(PAGE);
-  const [sure, setSure] = useState(null);   // the entry waiting for "Yes, untick"
+  const [sure, setSure] = useState(null);
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(null);
-  const [gone, setGone] = useState(() => new Set());   // entries taken back on this page
-  const [open, setOpen] = useState(() => new Set());   // evals expanded (the whole write-up)
+  const [gone, setGone] = useState(() => new Set());
+  const [open, setOpen] = useState(() => new Set());
   const flip = (id) => setOpen((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
 
   const list = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return entries.filter((e) => {
       if (kind !== "All" && e.kind !== kind) return false;
-      // routine bot messages (started, online, synced...) only under Bot log - not in the everyday list
       if (kind === "All" && e.kind === "Log" && NOISE.test(`${e.what || ""} ${e.detail || ""}`)) return false;
       if (mine && me && !(e.name || "").toLowerCase().includes(me.replace(/\s*\[.*?\]/g, "").toLowerCase())) return false;
       const hay = `${e.name} ${e.what} ${e.by} ${e.logged_by} ${e.date} ${e.kind} ${e.detail || ""} ${e.full || ""}`.toLowerCase();
