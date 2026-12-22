@@ -1,9 +1,7 @@
-"""A fake sheet: load_all reads in-memory grids; safe_write applies to them (same locked-cell rule as the real one).
-Discord sends are captured. Lets the real /skip code (unavailable_in) run end to end without touching anything."""
 import copy, asyncio
 import harness, bot
-STATE = {}       # session -> grid
-WS = {}          # session -> real worksheet object (read-only use)
+STATE = {}
+WS = {}
 SENT = []
 
 def layout(sess):
