@@ -1,23 +1,3 @@
-"""Upload the whole SuperFlight project to the private GitHub repo - safely.
-
-    python publish.py            check every file, then upload (only if nothing personal / secret is found)
-    python publish.py --check    only check, upload nothing
-    python publish.py "note"     upload, adding your note to each changed file's line
-
-What it does:
-  1. Takes every project file git would track (.gitignore already leaves out .env, service_account.json, the bot's
-     saved data like *.json / *.db, node_modules ...). A few file kinds are refused even if .gitignore misses them.
-  2. Reads every one of those files and looks for:
-       - the REAL values in bot/.env, website/.env.local, bot/service_account.json and bot/ms_token.json
-         (tokens, keys, webhooks, sheet IDs - whatever is in there now)
-       - anything that looks like a key or token (Discord bot tokens, Google / GitHub / OpenAI keys, private keys,
-         Discord webhooks), Discord user / channel IDs, Google Sheet / Form IDs, email addresses, phone numbers,
-         IP addresses
-  3. Anything found -> NOTHING is uploaded; it lists each file and line (the value is hidden) so you can move it to
-     .env. Something checked by hand and fine to upload can be added to .publish-allow (one value per line).
-  4. All clear -> the files are copied into .github-upload/ (a separate copy with only clean snapshots - your own
-     project's history never goes to GitHub) and pushed.
-"""
 import os
 import re
 import shutil
@@ -33,7 +13,6 @@ ALLOW_FILE = os.path.join(ROOT, ".publish-allow")
 AUTHOR = ["-c", "user.name=brodyroberts1235", "-c", "user.email=brodyroberts1235@users.noreply.github.com"]
 
 SECRET_FILES = ["bot/.env", "website/.env.local", "website/.env", "bot/service_account.json", "bot/ms_token.json"]
-# never uploaded, whatever .gitignore says
 REFUSE_NAME = re.compile(r"(^|/)(\.env(\.(?!example$)[^/]*)?|service_account[^/]*\.json|[^/]*token[^/]*\.json|"
                          r"[^/]*\.(db|sqlite|pem|key|p12|pfx)|bot/[^/]+\.json)$", re.I)
 
@@ -53,11 +32,10 @@ PATTERNS = [
 ]
 OK_EMAIL = re.compile(r"@(users\.noreply\.github\.com|example\.(com|org)|\S+\.iam\.gserviceaccount\.com\.example)$", re.I)
 OK_IP = {"127.0.0.1", "0.0.0.0"}
-NOT_UPLOADED = re.compile(r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|/)\.(claude|cursor)/", re.I)   # (coding-tool notes)
+NOT_UPLOADED = re.compile(r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|/)\.(claude|cursor)/", re.I)
 PUBLIC_JSON = {"type", "token_uri", "auth_uri", "auth_provider_x509_cert_url", "universe_domain", "token_type", "scope"}
-HASHES_ONLY = re.compile(r"(^|/)package-lock\.json$")   # (download checksums look like IDs - only real values checked)
+HASHES_ONLY = re.compile(r"(^|/)package-lock\.json$")
 
-# What each file is: GitHub shows this next to the file (each file is its own commit). A folder shows its README's line.
 NOTES = {
     ".gitattributes": "Line endings: LF for text files, images kept as binary",
     ".gitignore": "Keeps secrets, the bot's saved data and build output out of git",
@@ -142,8 +120,6 @@ NOTES = {
 
 
 def commit_order(files: list) -> list:
-    """Each folder's subfolders first, then its files, then its README / page.jsx last - so a folder's row on GitHub
-    shows the line for its README (or its page)."""
     def last(name):
         return name.lower() in ("readme.md", "page.jsx")
 
@@ -170,7 +146,6 @@ def project_files() -> list:
 
 
 def secret_values() -> dict:
-    """{value: where it's from} - the real values in the local secret files (worth hiding: has a digit, 8+ long)."""
     vals = {}
 
     def add(v, src):
@@ -187,10 +162,10 @@ def secret_values() -> dict:
                 def walk(x, path=""):
                     if isinstance(x, dict):
                         for k, v in x.items():
-                            if k not in PUBLIC_JSON:   # (Google's public sign-in addresses etc. - not secret)
+                            if k not in PUBLIC_JSON:
                                 walk(v, f"{path}.{k}")
                     elif isinstance(x, str):
-                        for line in x.splitlines():   # (a private key: every line of it)
+                        for line in x.splitlines():
                             add(line, f"{rel}{path}")
                 walk(json.loads(text))
             except ValueError:
@@ -215,7 +190,6 @@ def hide(v: str) -> str:
 
 
 def scan(files: list) -> list:
-    """[(file, line no, what, hidden value)] - everything that shouldn't go up."""
     secrets, ok, hits = secret_values(), allowed(), []
     for rel in files:
         if REFUSE_NAME.search(rel):
@@ -224,7 +198,7 @@ def scan(files: list) -> list:
         try:
             text = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         except UnicodeDecodeError:
-            continue   # (images and other binary files: no text to leak)
+            continue
         for n, line in enumerate(text.splitlines(), 1):
             for v, src in secrets.items():
                 if v in line and v not in ok:
@@ -234,7 +208,7 @@ def scan(files: list) -> list:
                     v = m.group(0)
                     if v in ok or (what == "email address" and OK_EMAIL.search(v)) or (what == "IP address" and v in OK_IP) \
                             or (what == "phone number" and re.search(r"555[-. ]\d{4}$", v)):
-                        continue   # (555 numbers are the made-up examples)
+                        continue
                     hits.append((rel, n, what, hide(v)))
     return hits
 
@@ -244,7 +218,7 @@ def upload(files: list, message: str):
         print("First upload from this computer: getting the GitHub copy...")
         run("git", "clone", "-q", REPO, UPLOAD_DIR)
     run("git", "pull", "-q", "--ff-only", cwd=UPLOAD_DIR, check=False)
-    for name in os.listdir(UPLOAD_DIR):   # the copy becomes exactly these files (deleted ones go too)
+    for name in os.listdir(UPLOAD_DIR):
         if name != ".git":
             p = os.path.join(UPLOAD_DIR, name)
             shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
@@ -258,7 +232,7 @@ def upload(files: list, message: str):
         return print("Nothing changed since the last upload - GitHub is already up to date.")
     run("git", "reset", "-q", cwd=UPLOAD_DIR)
     gone = [c.split(" -> ")[0] for c in changed if not os.path.exists(os.path.join(UPLOAD_DIR, c.split(" -> ")[-1]))]
-    for rel in commit_order([c.split(" -> ")[-1] for c in changed if c not in gone]) + gone:
+    for rel in gone + commit_order([c.split(" -> ")[-1] for c in changed if c not in gone]):
         run("git", "add", "-A", "--", rel, cwd=UPLOAD_DIR)
         what = NOTES.get(rel) or (f"Removed {rel}" if rel in gone else f"Update {rel}")
         run("git", *AUTHOR, "commit", "-q", "-m", what + (f" ({message})" if message else ""), cwd=UPLOAD_DIR)
@@ -267,8 +241,7 @@ def upload(files: list, message: str):
 
 
 def selftest():
-    """The checker catches what it should (made-up values) and lets ordinary code through."""
-    j = "".join   # (made-up values, written in pieces so this file never matches its own checks)
+    j = "".join
     fake = {"t.py": f"TOKEN = '{j(['MTIzNDU2Nzg5MDEyMzQ1Njc4', '.GaBcDe.', 'abcdefghijklmnopqrstuvwxyz1234'])}'\n"
                     f"hook = 'https://{j(['discord.com/api/web', 'hooks/'])}{j(['1122334455', '66778899'])}/abcDEF'\n"
                     f"SHEET = '{j(['1AbCdEfGhIjKlMnOpQrStUv', 'WxYz0123456789_-AbCdE'])}'\n"
@@ -311,7 +284,7 @@ def main():
     print("✅ Nothing personal or secret found.")
     if "--check" in sys.argv:
         return
-    msg = next((a for a in sys.argv[1:] if not a.startswith("--")), None)   # (optional note added to each line)
+    msg = next((a for a in sys.argv[1:] if not a.startswith("--")), None)
     upload(files, msg)
 
 
