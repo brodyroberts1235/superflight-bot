@@ -16,13 +16,13 @@ export default function FlagUI({ initial }) {
   const [d, setD] = useState(initial);
   const [res, setRes] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [held, setHeld] = useState(null);       // tap-to-move: {day, name, from}
+  const [held, setHeld] = useState(null);
   const [week, setWeek] = useState("");
   const [srv, setSrv] = useState((initial.servers || [])[0]?.id || "");
   const [chan, setChan] = useState((initial.servers || [])[0]?.suggest || "");
   const [addTo, setAddTo] = useState({});
   const [wkSrv, setWkSrv] = useState((initial.servers || [])[0]?.id || "");
-  const [wkChan, setWkChan] = useState("");      // day -> {name, cer, pos}
+  const [wkChan, setWkChan] = useState("");
   const x = d.detail;
   const edit = d.can_edit;
   const kindOf = Object.fromEntries((d.people || []).map((p) => [p.name.toLowerCase(), p.kind]));
@@ -76,8 +76,7 @@ export default function FlagUI({ initial }) {
   );
 
   const gate = d.my_kind === "prospect" ? "signup" : "callout";
-  const lst = gate;   // (prospects: their sign-ups; ropes / officers: their call-outs)
-  // the days (and their sessions) this person can add to / undo right now
+  const lst = gate;
   const mySlots = (undo) => (x?.days || []).filter((y) => y.open[gate])
     .map((y) => ({ ...y, cers: (y.live || []).filter((c) => (y.mine[lst] || []).includes(c) === undo) }))
     .filter((y) => y.cers.length);
