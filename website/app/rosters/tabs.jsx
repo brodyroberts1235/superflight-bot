@@ -9,8 +9,7 @@ export default function RosterTabs({ rosters }) {
   const sessions = rosters.filter((r) => r.date === date);
   const [sess, setSess] = useState(sessions[0].session);
   const cur = sessions.find((r) => r.session === sess) || sessions[0];
-  // the picture matches the website: dark mode = a dark roster (#rosters always gets the normal one)
-  const [dark, setDark] = useState(null);   // null = not known yet (no picture asked for until it is)
+  const [dark, setDark] = useState(null);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     setDark(mq.matches);
@@ -20,10 +19,8 @@ export default function RosterTabs({ rosters }) {
   }, []);
   const srcOf = (r) => `/api/roster?date=${r.date}&session=${r.session}${dark ? "&theme=dark" : ""}`;
   const src = srcOf(cur);
-  // pictures already shown once: switching back to them is instant - no "Drawing the roster…"
   const [loaded, setLoaded] = useState(() => new Set());
   const isLoaded = loaded.has(src);
-  // once the first picture is in, the other tabs' pictures load quietly in the background
   useEffect(() => {
     if (!isLoaded || dark === null) return;
     const t = setTimeout(() => {
