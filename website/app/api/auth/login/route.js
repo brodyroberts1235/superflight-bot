@@ -1,6 +1,3 @@
-// "Sign in with Discord": off to Discord, with a one-time state value so the callback can't be faked.
-// Sign-in always runs on the main address (SITE_URL, https://336superflight.com) - Discord only accepts return
-// addresses listed in the Developer Portal, so one address there covers www. and the vercel.app address too.
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 
