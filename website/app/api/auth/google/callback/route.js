@@ -1,5 +1,3 @@
-// Back from Google: check the state, then either link this Google account to the signed-in Discord account, or
-// sign in to the Discord account it's linked to. An unlinked Google account never makes a new account.
 import { NextResponse } from "next/server";
 import { currentUser, makeSession, sessionCookie } from "@/lib/session";
 import { botJson } from "@/lib/bot";
@@ -41,7 +39,7 @@ export async function GET(request) {
 
   let r;
   try {
-    r = await botJson("0", "POST", "/web/google/login", { sub: acct.sub });   // (nobody's signed in yet: uid 0)
+    r = await botJson("0", "POST", "/web/google/login", { sub: acct.sub });
   } catch {
     return back("signin", "Couldn't reach the Roster Bot right now - try again in a minute.");
   }
