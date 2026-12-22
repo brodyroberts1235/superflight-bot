@@ -1,5 +1,3 @@
-// Calls to the Roster Bot (on its own server). Every request is signed with BOT_API_SECRET and says which Discord
-// user it is for - the bot checks the signature, then runs the action through the same code as Discord.
 import crypto from "node:crypto";
 
 export async function bot(uid, method, pathQs, body, extraHeaders = {}) {
@@ -8,7 +6,6 @@ export async function bot(uid, method, pathQs, body, extraHeaders = {}) {
   if (!base || !secret) throw new Error("The website isn't connected to the bot yet (BOT_API_URL / BOT_API_SECRET).");
   const raw = body === undefined ? "" : JSON.stringify(body);
   const ts = Math.floor(Date.now() / 1000).toString();
-  // a random one-time value: two identical requests in the same second still get different signatures
   const nonce = crypto.randomBytes(12).toString("hex");
   const sig = crypto
     .createHmac("sha256", secret)
