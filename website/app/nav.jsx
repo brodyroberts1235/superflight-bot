@@ -49,7 +49,6 @@ function ProfileMenu({ name }) {
 
 export default function Nav({ name }) {
   const path = usePathname();
-  // [href, label, short label for the phone tab bar, icon path]
   const links = [
     ["/", "My SuperFlight", "Home", "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"],
     ["/rosters", "Rosters", "Rosters", "M9 4h6v3H9zM7 5H5v16h14V5h-2M9 12h6M9 16h4"],
