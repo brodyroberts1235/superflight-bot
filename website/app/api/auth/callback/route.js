@@ -1,4 +1,3 @@
-// Back from Discord: check the state, swap the code for the user's Discord id, start the session.
 import { NextResponse } from "next/server";
 import { makeSession, sessionCookie } from "@/lib/session";
 import { PROMPT_COOKIE } from "@/lib/google";
@@ -7,7 +6,7 @@ const SITE = (process.env.SITE_URL || "https://336superflight.com").replace(/\/$
 
 export async function GET(request) {
   const url = new URL(request.url);
-  const origin = SITE;   // (the address the sign-in started on - see login)
+  const origin = SITE;
   const fail = (why) => NextResponse.redirect(`${origin}/?error=${encodeURIComponent(why)}`);
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
@@ -26,7 +25,6 @@ export async function GET(request) {
     }),
   });
   if (!tok.ok) {
-    // Discord's reason (e.g. invalid_client, invalid_grant) - never anything secret
     const why = await tok.text().catch(() => "");
     console.error("discord token exchange failed", tok.status, why.slice(0, 200),
       "| client id set:", Boolean(process.env.DISCORD_CLIENT_ID), "| secret length:", (process.env.DISCORD_CLIENT_SECRET || "").length);
@@ -40,7 +38,6 @@ export async function GET(request) {
   const res = NextResponse.redirect(`${origin}/`);
   res.cookies.set(sessionCookie.name, makeSession({ id: u.id, name: u.global_name || u.username }), sessionCookie.options);
   res.cookies.delete("sf_state");
-  // the one-time 'link Google so you can sign in with it next time?' banner (shown only if Google is set up)
   res.cookies.set(PROMPT_COOKIE, "1", { ...sessionCookie.options, maxAge: 3600 });
   return res;
 }
