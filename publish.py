@@ -2,7 +2,7 @@
 
     python publish.py            check every file, then upload (only if nothing personal / secret is found)
     python publish.py --check    only check, upload nothing
-    python publish.py "message"  upload with your own note for the change
+    python publish.py "note"     upload, adding your note to each changed file's line
 
 What it does:
   1. Takes every project file git would track (.gitignore already leaves out .env, service_account.json, the bot's
@@ -53,8 +53,108 @@ PATTERNS = [
 ]
 OK_EMAIL = re.compile(r"@(users\.noreply\.github\.com|example\.(com|org)|\S+\.iam\.gserviceaccount\.com\.example)$", re.I)
 OK_IP = {"127.0.0.1", "0.0.0.0"}
+NOT_UPLOADED = re.compile(r"(^|/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|/)\.(claude|cursor)/", re.I)   # (coding-tool notes)
 PUBLIC_JSON = {"type", "token_uri", "auth_uri", "auth_provider_x509_cert_url", "universe_domain", "token_type", "scope"}
 HASHES_ONLY = re.compile(r"(^|/)package-lock\.json$")   # (download checksums look like IDs - only real values checked)
+
+# What each file is: GitHub shows this next to the file (each file is its own commit). A folder shows its README's line.
+NOTES = {
+    ".gitattributes": "Line endings: LF for text files, images kept as binary",
+    ".gitignore": "Keeps secrets, the bot's saved data and build output out of git",
+    "README.md": "What SuperFlight is, how the bot and website fit together, and how to hand it over",
+    "Upload to GitHub.bat": "Double-click to check for secrets and upload to GitHub",
+    "publish.py": "Checks every file for secrets and personal info, then uploads a clean copy to GitHub",
+    "bot/.env.example": "Template for the bot's settings and secrets (all values blank)",
+    "bot/README.md": "The Roster, Drill and AL Discord bots: how to use them",
+    "bot/TECHNICAL.md": "How every part of the bots works, and setting them up from scratch",
+    "bot/apps_script.gs": "Google Apps Script that tells the bot whenever the sheet is edited",
+    "bot/bot.py": "The Roster, Drill and AL bots plus the website's API, in one Python program",
+    "bot/notify_exit.py": "Posts a crash alert to the log channel when the bot stops unexpectedly",
+    "bot/requirements.txt": "Python packages the bot needs",
+    "bot/sim/README.md": "Roster simulator: runs the real bot code on the live sheet with every write blocked",
+    "bot/sim/dig.py": "Looks into two heavy-skip scenarios to see why spots stayed open",
+    "bot/sim/fakesheet.py": "In-memory fake sheet so the real /skip code can run end to end",
+    "bot/sim/flightcheck.py": "Checks the Alpha-Zulu flights parse right and the roster picture stops at the last flight",
+    "bot/sim/hallsim.py": "Tests renaming, adding and removing school houses on a copy of the roster tabs",
+    "bot/sim/harness.py": "Loads the bot against the sheet (read once) and blocks every write",
+    "bot/sim/healsim.py": "Breaks rosters on purpose and checks the self-repair fixes them",
+    "bot/sim/healsim2.py": "Checks the self-repair respects Skipping boxes and spots placed on purpose",
+    "bot/sim/run.py": "Runs auto-assign through skip / standby / away scenarios and lists roster problems",
+    "bot/sim/settingscheck.py": "Checks every website setting survives a save and reload unchanged",
+    "bot/sim/shadowcheck.py": "Checks new trainees start on Shadow and only train Command once Shadow is full",
+    "bot/sim/skipsim.py": "Runs the real /skip code on random call-outs and checks the refilled roster",
+    "website/.env.example": "Template for the website's settings and secrets (all values blank)",
+    "website/README.md": "The SuperFlight website (Next.js on Vercel): what it does and how to set it up",
+    "website/package.json": "Website dependencies and npm scripts",
+    "website/package-lock.json": "Exact versions of the website's dependencies",
+    "website/jsconfig.json": "Import path shortcuts for the website code",
+    "website/next.config.mjs": "Next.js settings",
+    "website/vercel.json": "Vercel hosting settings",
+    "website/public/logo.png": "SuperFlight logo",
+    "website/lib/bot.js": "Sends signed requests to the Roster Bot for whoever is signed in",
+    "website/lib/google.js": "Optional Sign in with Google, linked to a Discord account",
+    "website/lib/report.js": "Turns the bot's /me text into the name, role, certs and details the page shows",
+    "website/lib/session.js": "The signed sign-in cookie: who is logged in",
+    "website/lib/text.js": "Turns the Discord formatting in bot replies into page text",
+    "website/app/layout.jsx": "Frame for every page: fonts, title and navigation",
+    "website/app/page.jsx": "Home page: sign in, see your spot, skip or set your status",
+    "website/app/loading.jsx": "Loading screen while a page's data comes from the bot",
+    "website/app/globals.css": "Site-wide styles and colors",
+    "website/app/nav.jsx": "Top navigation bar and profile menu",
+    "website/app/actions.jsx": "Skip, status and check-in buttons that send requests to the bot",
+    "website/app/session-card.jsx": "Card showing your spot for one session",
+    "website/app/name-input.jsx": "Name box that suggests roster names as you type",
+    "website/app/google-mark.jsx": "Google logo for the Google sign-in buttons",
+    "website/app/favicon.ico": "Browser tab icon",
+    "website/app/icon.png": "Site icon",
+    "website/app/apple-icon.png": "Home-screen icon for iPhone and iPad",
+    "website/app/account/page.jsx": "Sign-in options page: link or unlink a Google account",
+    "website/app/api/auth/login/route.js": "Starts Sign in with Discord",
+    "website/app/api/auth/callback/route.js": "Finishes Discord sign-in and starts the session",
+    "website/app/api/auth/logout/route.js": "Signs out",
+    "website/app/api/auth/google/start/route.js": "Starts Sign in with Google, or linking a Google account",
+    "website/app/api/auth/google/callback/route.js": "Finishes Google sign-in or linking",
+    "website/app/api/auth/google/dismiss/route.js": "Hides the one-time 'link Google?' banner",
+    "website/app/api/auth/google/unlink/route.js": "Unlinks a Google account",
+    "website/app/api/bot/[action]/route.js": "Passes the page's buttons to the bot as the signed-in person",
+    "website/app/api/roster/route.js": "Serves the roster pictures the bot draws, cached until the roster changes",
+    "website/app/ceremony/page.jsx": "Rope ceremony page: who's being roped or de-roped, by whom, and when",
+    "website/app/ceremony/ceremony-ui.jsx": "Add and reorder people on the rope ceremony list",
+    "website/app/drill/page.jsx": "Old Drill page address, now sends people to Teams",
+    "website/app/duties/page.jsx": "Weekly duties page: sign up and see who's on each duty",
+    "website/app/duties/duties-ui.jsx": "Weekly duty sign-up buttons and lists",
+    "website/app/evaluators/page.jsx": "Evaluator priority page: the order evaluators are picked in",
+    "website/app/evaluators/evaluators-ui.jsx": "Drag evaluators into order for Morning and Afternoon",
+    "website/app/excuses/page.jsx": "Excuse requests page for late call-outs",
+    "website/app/excuses/excuses-ui.jsx": "Excuse or don't-excuse buttons for each request",
+    "website/app/flag/page.jsx": "Flag detail page: Reveille and Retreat sign-ups, call-outs and the board",
+    "website/app/flag/flag-ui.jsx": "Flag detail board: sign up, call out and move people between spots",
+    "website/app/history/page.jsx": "History page: Drill, AL, eval and bot log entries",
+    "website/app/history/history-ui.jsx": "Filters and paging for the history list",
+    "website/app/privacy/page.jsx": "Privacy page",
+    "website/app/rosters/page.jsx": "Rosters page: today's and tomorrow's roster pictures",
+    "website/app/rosters/tabs.jsx": "Day and session tabs on the Rosters page",
+    "website/app/teams/page.jsx": "Teams page: the Drill and AL team tools",
+    "website/app/tools/page.jsx": "Tools page: everything else the bot can do from the site",
+    "website/app/tools/tools-page.jsx": "Shared layout for the Tools and Teams pages, grouped by section",
+    "website/app/tools/tools-ui.jsx": "The tool buttons and forms",
+}
+
+
+def commit_order(files: list) -> list:
+    """Each folder's subfolders first, then its files, then its README / page.jsx last - so a folder's row on GitHub
+    shows the line for its README (or its page)."""
+    def last(name):
+        return name.lower() in ("readme.md", "page.jsx")
+
+    def walk(prefix, paths):
+        here = sorted((p for p in paths if "/" not in p[len(prefix):]), key=lambda p: (last(p.rsplit("/", 1)[-1]), p))
+        subs = sorted({p[len(prefix):].split("/")[0] for p in paths if "/" in p[len(prefix):]})
+        out = []
+        for d in subs:
+            out += walk(f"{prefix}{d}/", [p for p in paths if p.startswith(f"{prefix}{d}/")])
+        return out + here
+    return walk("", files)
 
 
 def run(*args, cwd=ROOT, check=True) -> str:
@@ -66,7 +166,7 @@ def run(*args, cwd=ROOT, check=True) -> str:
 
 def project_files() -> list:
     out = run("git", "ls-files", "--cached", "--others", "--exclude-standard")
-    return sorted({p for p in out.splitlines() if p and os.path.isfile(os.path.join(ROOT, p))})
+    return sorted({p for p in out.splitlines() if p and os.path.isfile(os.path.join(ROOT, p)) and not NOT_UPLOADED.search(p)})
 
 
 def secret_values() -> dict:
@@ -153,9 +253,15 @@ def upload(files: list, message: str):
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(os.path.join(ROOT, rel), dst)
     run("git", "add", "-A", cwd=UPLOAD_DIR)
-    if not run("git", "status", "--porcelain", cwd=UPLOAD_DIR).strip():
+    changed = [l[3:].strip().strip('"') for l in run("git", "status", "--porcelain", cwd=UPLOAD_DIR).splitlines()]
+    if not changed:
         return print("Nothing changed since the last upload - GitHub is already up to date.")
-    run("git", *AUTHOR, "commit", "-q", "-m", message, cwd=UPLOAD_DIR)
+    run("git", "reset", "-q", cwd=UPLOAD_DIR)
+    gone = [c.split(" -> ")[0] for c in changed if not os.path.exists(os.path.join(UPLOAD_DIR, c.split(" -> ")[-1]))]
+    for rel in commit_order([c.split(" -> ")[-1] for c in changed if c not in gone]) + gone:
+        run("git", "add", "-A", "--", rel, cwd=UPLOAD_DIR)
+        what = NOTES.get(rel) or (f"Removed {rel}" if rel in gone else f"Update {rel}")
+        run("git", *AUTHOR, "commit", "-q", "-m", what + (f" ({message})" if message else ""), cwd=UPLOAD_DIR)
     run("git", "push", "-q", "origin", "HEAD", cwd=UPLOAD_DIR)
     print(f"✅ Uploaded {len(files)} files: {REPO[:-4]}")
 
@@ -205,8 +311,7 @@ def main():
     print("✅ Nothing personal or secret found.")
     if "--check" in sys.argv:
         return
-    msg = next((a for a in sys.argv[1:] if not a.startswith("--")), None) or \
-        f"Update {datetime.datetime.now().strftime('%m/%d/%Y %I:%M %p')}"
+    msg = next((a for a in sys.argv[1:] if not a.startswith("--")), None)   # (optional note added to each line)
     upload(files, msg)
 
 
