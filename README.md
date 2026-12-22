@@ -22,8 +22,8 @@ request with a shared secret and the bot runs the same code as the Discord butto
 
 ## Start here
 
-- **Bot:** [`bot/README.md`](bot/README.md) for setup and day-to-day use; [`bot/TECHNICAL.md`](bot/TECHNICAL.md) for how every part works.
-- **Website:** [`website/README.md`](website/README.md).
+- Bot: [`bot/README.md`](bot/README.md) for setup and day-to-day use; [`bot/TECHNICAL.md`](bot/TECHNICAL.md) for how every part works.
+- Website: [`website/README.md`](website/README.md).
 
 ## Secrets (not in this repository)
 
@@ -36,8 +36,8 @@ Ask the previous maintainer for these and keep them out of git:
 
 ## Deploying
 
-- **Bot:** copy `bot/bot.py` to `/root/superflight-bot/` on the server, then `systemctl restart superflight.service`. Back up the old `bot.py` first.
-- **Website:** from `website/`, run `vercel --prod`.
+- Bot: copy `bot/bot.py` to `/root/superflight-bot/` on the server, then `systemctl restart superflight.service`. Back up the old `bot.py` first.
+- Website: from `website/`, run `vercel --prod`.
 
 ## Handing it over
 
