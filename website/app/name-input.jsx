@@ -1,9 +1,6 @@
 "use client";
 import { useId, useMemo, useRef, useState } from "react";
 
-// A text box that autofills: type a few letters and the matching names drop down (names that START with what you
-// typed first). Tap one, or use ↑ ↓ and Enter. Anything can still be typed by hand.
-// options: ["Roberts", ...]; labels (optional): {value: "what to show"} - e.g. a Discord username -> display name
 export default function NameInput({ value, onChange, options = [], labels = {}, placeholder = "Start typing a name",
                                     id, required, max = 8, style }) {
   const [open, setOpen] = useState(false);
@@ -18,7 +15,7 @@ export default function NameInput({ value, onChange, options = [], labels = {}, 
     const starts = [], has = [];
     for (const o of options) {
       const s = show(o);
-      if (o.toLowerCase() === q) continue;   // (already typed exactly)
+      if (o.toLowerCase() === q) continue;
       if (s.startsWith(q) || s.split(/[\s([@]+/).some((w) => w.startsWith(q))) starts.push(o);
       else if (s.includes(q)) has.push(o);
     }
