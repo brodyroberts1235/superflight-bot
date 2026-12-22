@@ -1,4 +1,3 @@
-// "Not now" on the one-time 'link Google?' banner after a Discord sign-in.
 import { NextResponse } from "next/server";
 import { PROMPT_COOKIE, SITE } from "@/lib/google";
 
