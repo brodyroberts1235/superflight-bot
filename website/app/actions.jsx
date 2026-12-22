@@ -21,7 +21,6 @@ function Result({ res }) {
   return <BotText text={res.text} className={`alert ${res.ok ? "good" : "bad"}`} />;
 }
 
-// a row of buttons that act like one dropdown (easier to tap than a select)
 function Choice({ label, value, options, onChange }) {
   return (
     <fieldset className="seg">
@@ -38,7 +37,7 @@ function Choice({ label, value, options, onChange }) {
   );
 }
 
-const short = (label) => label.replace(/\/\d{4}$/, ""); // 'Thursday 11/19/2026' -> 'Thursday 11/19'
+const short = (label) => label.replace(/\/\d{4}$/, "");
 
 function SkipCard({ me }) {
   const router = useRouter();
