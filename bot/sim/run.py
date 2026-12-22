@@ -58,7 +58,6 @@ def scenario(seed, n_skip=0, n_standby=0, n_away=0, reset=True):
                         errs.append(f"{sess}: Standby {m['name']} put in a flight ({bot.where(f, s_)})")
                     if m is None:
                         errs.append(f"{sess}: {nm} in {bot.where(f, s_)} isn't on the roster")
-        # open certified rows while a certified free person sat out (quality, not a hard error)
         idle = [m["name"] for m in after.roster if bot.key(m["name"]) not in slotted and not bot.cant_march(m, {})
                 and not m["standby"] and certs.status(m["name"], "Command") == "cert"]
         holes = [bot.where(f, s_) for f in bot.board_flights(after) for s_ in f["slots"]
