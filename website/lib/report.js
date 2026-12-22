@@ -1,19 +1,12 @@
-// Turns the bot's /me text (the same as /me in Discord) into pieces the page can lay out:
-//   "**Smith [SFA]** · Superflight Admin · C&S"            -> name, role, certs
-//   "🤝 Trainer of **Sausman** (Either)", "🛏️ Room: ..."     -> details
-//   "**Morning** (Thompson): Flight Charlie · Thompson · Command. ⛔ skipping" -> a session
-// Anything it doesn't recognise is kept as a plain line, so nothing the bot says is ever lost.
 const strip = (s) => String(s || "").replace(/\*\*/g, "").trim();
 
 function session(line) {
-  // "**Morning** (Thompson): <spots>. <flags>"  or  "**Afternoon:** not on roster"
   const m = line.match(/^\*\*(Morning|Afternoon):?\*\*:?\s*(?:\(([^)]*)\))?:?\s*(.*)$/);
   if (!m) return null;
   const [, name, house, rest0] = m;
   let rest = rest0.trim();
   if (/^not on roster/i.test(rest)) return { name, off: true, spots: [], flags: [] };
   let flags = [];
-  // "<spots>. <flags>" (older bots: "<spots> — <flags>"); spot names never contain ". "
   const old = rest.lastIndexOf(" — ");
   const [cut, len] = old >= 0 ? [old, 3] : [rest.indexOf(". "), 2];
   if (cut >= 0) {
@@ -51,7 +44,7 @@ export function parseReport(text) {
     const d = l.match(/^(🤝|📝|🧑‍⚖️|🛏️|🔗)\s*(.*)$/u);
     if (d) {
       const [, icon, body] = d;
-      if (icon === "🔗") continue; // (you're signed in with Discord - it's linked)
+      if (icon === "🔗") continue;
       const label = { "🤝": "Training", "📝": "Evals", "🧑‍⚖️": "Evals", "🛏️": "Room" }[icon];
       out.details.push({ label, text: strip(body).replace(/^Room:\s*/, "").replace(/\s*\(Room panel.*\)$/, "") });
       continue;
