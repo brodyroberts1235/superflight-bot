@@ -1,6 +1,3 @@
-"""Run by systemd every time the bot stops (ExecStopPost in superflight.service).
-If it stopped because it crashed (not a normal restart/stop), posts a crash alert to the log webhook.
-systemd restarts the bot by itself 10 seconds later."""
 import json
 import os
 import urllib.request
