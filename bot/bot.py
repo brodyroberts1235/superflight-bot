@@ -1,4 +1,3 @@
-# SuperFlight Roster Bot (+ Drill Bot / AL Bot). How to use it: README.md - full detail: TECHNICAL.md
 
 import asyncio
 import collections
@@ -28,7 +27,7 @@ import contextlib
 def _save_open(path, mode="w", encoding="utf-8"):
     """open(path, "w") for saving the bot's own files, crash-safe: the text goes to a temporary file that replaces
     `path` only once it's all written, so a restart or crash mid-save leaves the old file - never half of one."""
-    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.saving"   # (one per writer: two saves at once never share it)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.saving"
     try:
         with open(tmp, mode, encoding=encoding) as fh:
             yield fh
@@ -41,8 +40,6 @@ def _save_open(path, mode="w", encoding="utf-8"):
 
 load_dotenv()
 
-# Every reply to a command is private: only the person who ran it sees it. (The log / board webhooks are
-# separate "incoming" webhooks, so they still post publicly; DMs from /push are DMs.)
 _defer, _send_message, _webhook_send = (discord.InteractionResponse.defer, discord.InteractionResponse.send_message,
                                         discord.Webhook.send)
 
@@ -56,7 +53,7 @@ async def _private_send_message(self, *args, ephemeral: bool = True, **kwargs):
 
 
 async def _private_followup(self, *args, **kwargs):
-    if self.type is discord.WebhookType.application:  # a command's follow-up reply (not the log webhook)
+    if self.type is discord.WebhookType.application:
         kwargs["ephemeral"] = True
     return await _webhook_send(self, *args, **kwargs)
 
@@ -65,21 +62,17 @@ discord.InteractionResponse.defer = _private_defer
 discord.InteractionResponse.send_message = _private_send_message
 discord.Webhook.send = _private_followup
 
-# ---- never 'This interaction failed': Discord needs an answer to every button / menu / command / form within 3 s.
-# A watchdog (on_interaction) says 'thinking…' for anything not answered by 2.2 s - and these make whatever comes
-# after still work: a late reply arrives as a follow-up, a late edit edits the reply, a late form becomes a
-# '📝 Open the form' button (a form can only be the FIRST answer), a second 'thinking…' is skipped.
 _send_modal, _edit_message = discord.InteractionResponse.send_modal, discord.InteractionResponse.edit_message
 
 
 async def _safe_defer(self, *, ephemeral: bool = True, thinking: bool = False):
     if self.is_done():
-        return None   # (the watchdog already did)
+        return None
     return await _defer(self, ephemeral=ephemeral, thinking=thinking)
 
 
 async def _safe_send_message(self, *args, ephemeral: bool = True, **kwargs):
-    if self.is_done():   # (answered already - by the watchdog): the reply goes as a follow-up
+    if self.is_done():
         kwargs.pop("delete_after", None)
         return await self._parent.followup.send(*args, ephemeral=ephemeral, **kwargs)
     return await _send_message(self, *args, ephemeral=ephemeral, **kwargs)
@@ -88,7 +81,7 @@ async def _safe_send_message(self, *args, ephemeral: bool = True, **kwargs):
 async def _safe_send_modal(self, modal):
     if not self.is_done():
         return await _send_modal(self, modal)
-    v = discord.ui.View(timeout=900)   # (too late for a form: a button that opens it)
+    v = discord.ui.View(timeout=900)
     b = discord.ui.Button(label="Open the form", emoji="📝", style=discord.ButtonStyle.primary)
 
     async def _open(i: discord.Interaction):
@@ -113,17 +106,15 @@ discord.InteractionResponse.defer = _safe_defer
 discord.InteractionResponse.send_message = _safe_send_message
 discord.InteractionResponse.send_modal = _safe_send_modal
 discord.InteractionResponse.edit_message = _safe_edit_message
-AUTO_DEFER_AFTER = 2.2   # seconds (Discord gives up at 3)
+AUTO_DEFER_AFTER = 2.2
 
 
 async def _auto_defer(inter: discord.Interaction):
-    # Discord's 3 s start at the click, not when it reached the bot: count from the click
     age = (discord.utils.utcnow() - inter.created_at).total_seconds()
     await asyncio.sleep(max(0.0, AUTO_DEFER_AFTER - max(age, 0.0)))
     try:
         if inter.response.is_done():
             return
-        # a command / form: 'thinking…' (the answer comes as the reply); a button / menu: just acknowledged
         thinking = inter.type in (discord.InteractionType.application_command, discord.InteractionType.modal_submit)
         await _defer(inter.response, ephemeral=True, thinking=thinking)
         print(f"auto-defer: {inter.type.name} by {getattr(inter.user, 'name', '?')} wasn't answered in "
@@ -135,16 +126,15 @@ TOKEN = os.environ["DISCORD_TOKEN"]
 SHEET_ID = os.environ["SHEET_ID"]
 CREDS_FILE = os.getenv("GOOGLE_CREDS_FILE", "service_account.json")
 LOG_WEBHOOK = os.getenv("LOG_WEBHOOK_URL", "").strip()
-BOARD_WEBHOOK = os.getenv("BOARD_WEBHOOK_URL", "").strip() or LOG_WEBHOOK  # where /postboard posts
+BOARD_WEBHOOK = os.getenv("BOARD_WEBHOOK_URL", "").strip() or LOG_WEBHOOK
 GUILD_ID = os.getenv("GUILD_ID", "").strip()
-# needed for every command that changes something; comma-separated, any one of them counts
 TRAINER_ROLES = [r.strip() for r in os.getenv("TRAINER_ROLE", "Trainer").split(",") if r.strip()]
 if "trainer" not in {r.lower() for r in TRAINER_ROLES}:
-    TRAINER_ROLES.append("Trainer")   # the Discord Trainer role always gets the trainer (rope) commands
-TRAINER_ROLE = " / ".join(TRAINER_ROLES)  # for messages
-ADMIN_ROLE = os.getenv("ADMIN_ROLE", "Superflight Admin").strip()  # needed for /addrope and /removerope
-EVALUATOR_ROLE = os.getenv("EVALUATOR_ROLE", "Evaluator").strip()  # /addcert: this role or ADMIN_ROLE
-TZ = ZoneInfo(os.getenv("TIMEZONE", "America/Chicago"))  # for the Date Added column
+    TRAINER_ROLES.append("Trainer")
+TRAINER_ROLE = " / ".join(TRAINER_ROLES)
+ADMIN_ROLE = os.getenv("ADMIN_ROLE", "Superflight Admin").strip()
+EVALUATOR_ROLE = os.getenv("EVALUATOR_ROLE", "Evaluator").strip()
+TZ = ZoneInfo(os.getenv("TIMEZONE", "America/Chicago"))
 
 SESSIONS = ["Morning", "Afternoon"]
 FILLABLE = ["Guide", "Command", "Shadow"]
@@ -153,7 +143,6 @@ BOT_SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bo
 
 
 def _saved_setting(k, default):
-    """A value from bot_settings.json (website Settings) that has to be known while the code loads."""
     try:
         with open(BOT_SETTINGS_FILE, encoding="utf-8") as fh:
             return json.load(fh).get(k) or default
@@ -161,35 +150,26 @@ def _saved_setting(k, default):
         return default
 
 
-# Morning's school houses, in order (Settings -> Halls renames / adds / removes them - the bot restarts)
 HALL_NAMES = _saved_setting("halls", ["Dolan", "Thompson"])
 HALLS = {h.lower() for h in HALL_NAMES}
 _HALL_PALETTE = ["38761D", "7F6000", "741B47", "134F5C", "B45F06", "351C75"]
 HALL_COLOR = {h: {"dolan": "1F4E79", "thompson": "85200C"}.get(h.lower(), _HALL_PALETTE[i % len(_HALL_PALETTE)])
               for i, h in enumerate(HALL_NAMES)}
-# /board and /postboard: halls in this order. Every tab has flights Alpha-Zulu; a flight is used when it has
-# Command / Shadow rows (add one: set its rows from None to Command / Shadow). A flight that's all None is skipped -
-# not assigned, not on the board, and the posted picture stops after the last flight in use.
 PHONETIC = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima",
             "mike", "november", "oscar", "papa", "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey",
             "x-ray", "yankee", "zulu"]
 BOARD_HALL_ORDER = [h.lower() for h in HALL_NAMES]
 OTHER = {"Command": "Shadow", "Shadow": "Command"}
-EVAL_ROW = {"Command": "Comm Eval", "Shadow": "Shad Eval"}   # tag for the person being evaluated
-EVAL_OFFICER = "Eval Officer"                                 # tag for their evaluator
-EVAL_ROWS = set(EVAL_ROW.values()) | {EVAL_OFFICER}           # also old-style row labels (set by hand)
+EVAL_ROW = {"Command": "Comm Eval", "Shadow": "Shad Eval"}
+EVAL_OFFICER = "Eval Officer"
+EVAL_ROWS = set(EVAL_ROW.values()) | {EVAL_OFFICER}
 
 
 def eval_tagged(name: str, tag: str) -> str:
-    """'Antonio [BR]' -> 'Antonio [Eval Officer]': the eval tag goes where the rope tag normally is."""
     return f"{re.sub(r'\s*\[[^\]]*\]', '', name).strip()} [{tag}]"
 
 
 def eval_tag_checker():
-    """fits(tag, name, pos='') -> may this person carry this eval tag? [Comm Eval] / [Shad Eval]: on Ready For
-    Eval for that position, or they don't have that cert yet (an eval marked by hand); [Eval Officer]: on the
-    Evaluators list, or a rope / officer. (Sausman - C&S, not a rope - got [Comm Eval] from a label left on her row.)
-    Unreadable -> never (no tag beats a wrong one)."""
     try:
         et = load_evals()[1]
         up = {sec: {key(vals[0]) for _, vals in et.entries.get(sec, [])} for sec in OTHER}
@@ -213,16 +193,8 @@ def eval_tag_checker():
 
 
 def fix_eval_labels(ws, lay) -> list:
-    """A flight row whose POSITION was set to 'Comm Eval' / 'Shad Eval' / 'Eval Officer' (by hand on the sheet)
-    goes back to Command / Shadow and the eval tag goes on the name instead ('Frias [Comm Eval]') - the bot, the
-    DMs and the pictures all read evals from the tags (Frias / C-Dub's row said 'Comm Eval', so the Shadows'
-    DMs said nobody was on Command). Returns notes."""
     changes, notes = [], []
     base_of = {v: k for k, v in EVAL_ROW.items()}
-    # the label stays on its ROW when names are moved by hand: Afternoon row 68 said 'Comm Eval' after Vo was
-    # moved away and Sausman (C&S, not up for an eval) got the tag. Only someone on Ready For Eval for that position
-    # gets [Comm Eval] / [Shad Eval], only someone on the Evaluators list gets [Eval Officer] - otherwise the label
-    # just goes back to Command / Shadow and the name is left alone.
     fits = eval_tag_checker()
     for f in lay.flights:
         for s_ in f["slots"]:
@@ -231,7 +203,7 @@ def fix_eval_labels(ws, lay) -> list:
                 continue
             if lab in base_of:
                 base = base_of[lab]
-            else:   # the Eval Officer's row: the same position as the person they evaluate (the next row over)
+            else:
                 near = sorted((x for x in f["slots"] if x is not s_), key=lambda x: abs(x["row"] - s_["row"]))
                 base = next((base_of.get(x.get("label", "").strip()) or (x.get("label") if x.get("label") in OTHER else None)
                              for x in near if base_of.get(x.get("label", "").strip()) or x.get("label") in OTHER), "Command")
@@ -245,7 +217,6 @@ def fix_eval_labels(ws, lay) -> list:
                             f"{s_['name']} isn't " + ("on the Evaluators list" if lab == EVAL_OFFICER else
                                                       f"up for a {base} eval") + ", no tag" if s_["name"] else "empty")
                          + ")")
-    # In Training: ticked for the person being evaluated, not for their Eval Officer 
     for f in lay.flights:
         for s_ in f["slots"]:
             tg = eval_tag(s_["name"])
@@ -257,8 +228,6 @@ def fix_eval_labels(ws, lay) -> list:
                                 want))
                 notes.append(f"{lay.session} · {where(f, s_)}: In Training {'ticked' if want else 'unticked'} for "
                              f"{s_['name']}")
-    # a name typed by hand that's the same person but not the roster's spelling ('Cdub[Eval Officer]' for
-    # C-Dub) -> the roster's spelling, eval tag kept - the sheet's own Assigned? / marching colors match exact text
     done_cells = {(r, c) for r, c, _, _ in changes}
     spots = [(s_["row"], s_["name_col"], s_["name"], where(f, s_)) for f in lay.flights for s_ in f["slots"]] + \
         [(g["row"], g["col"], g["name"], grp["name"]) for grp in lay.groups for g in grp["slots"]]
@@ -266,7 +235,6 @@ def fix_eval_labels(ws, lay) -> list:
         m = lay.by_key.get(key(nm)) if nm else None
         if not m or (r, c) in done_cells or (r, c) not in lay.editable:
             continue
-        # only the name OUTSIDE the brackets is checked / fixed - whatever's in [ ] is a tag and is kept exactly
         i_ = nm.find("[")
         outside = nm if i_ < 0 else nm[:i_]
         want_out = untag(m["name"])
@@ -280,16 +248,12 @@ def fix_eval_labels(ws, lay) -> list:
     return notes
 
 
-# eval tags typed other ways mean the same thing ('Cole [Shadow Eval]' = [Shad Eval]) - unrecognized, the
-# self-repair treated Cole as a regular Shadow and kept "fixing" Trinh's roster
 EVAL_TAG_ALIASES = {"comm eval": "Comm Eval", "command eval": "Comm Eval", "cmd eval": "Comm Eval",
                     "shad eval": "Shad Eval", "shadow eval": "Shad Eval",
                     "eval officer": EVAL_OFFICER, "evaluator": EVAL_OFFICER, "eval off": EVAL_OFFICER}
 
 
 def eval_tag(name: str) -> str:
-    """The eval tag on a slot name ('Comm Eval' / 'Shad Eval' / 'Eval Officer'), or ''. Other spellings of them
-    ('Shadow Eval', 'Command Eval', 'Evaluator') count too."""
     for t in re.findall(r"\[([^\]]*)\]", name or ""):
         c = EVAL_TAG_ALIASES.get(re.sub(r"[\s.]+", " ", t.strip().lower()).strip())
         if c:
@@ -299,28 +263,25 @@ FORM_TAB = "Superflight Schedule Form"
 TRAINERS_TAB = "Trainers"
 TRAINER_HEADERS = ["Trainer", "Trainee", "Trainee Certs", "Training For", "Notes", "Takes Trainees"]
 TRAINER_KEYS = ["trainer", "trainee", "ecerts", "for", "notes", "takes"]
-TAKES_COL = 5   # column F: Takes Trainees dropdown (Yes / No). No = a different job: never gets a trainee
-REMOVED = "Removed"   # old marker (Trainer Certs / Removed column) - only read when migrating
-REMOVED_TAB = "Removed Trainers"   # hidden tab: who /removetrainer took off, so startup doesn't re-add them
+TAKES_COL = 5
+REMOVED = "Removed"
+REMOVED_TAB = "Removed Trainers"
 UNABLE_CATS = ["AFI", "Waiver", "Paperwork", "Misc.", "Graduating", "Bracer Brief", "CQ", "SIA"]
-# header text -> group name. A header split over two cells ("MEGA" | "MID") is read as one ("MEGA MID").
 GROUP_NAMES = {"mini mid": "Mini Mid", "mid": "MID", "mega mid": "MEGA MID", "mega": "MEGA MID"}
 GROUPS_BY_SESSION = {"Morning": ["Mini Mid", "MID"], "Afternoon": ["MEGA MID"]}
-MID_GROUPS = {"MID", "Mini Mid", "MEGA MID"}   # ROPES ONLY - see can_mid   # the MID boxes: C&S people, plus at most MID_TRAINEE_MAX trainees
-MID_TRAINEE_MAX = 2   # trainees (not C&S) per session (Morning: MID + Mini Mid together; Afternoon: MEGA MID) - need C or S
-MINI_MID_TARGET = 3  # /autoassign tops Mini Mid up to about this many with leftover certified people (MID gets the rest)
-RESERVE_RE = re.compile(r"stand\s*-?by|fill\s*-?\s*in", re.I)   # side boxes of people free to march
-JODIES_HEAD = "Jodies"   # text box beside the flights on Morning / Afternoon; pushes add its text to every DM
-JODIES_ROWS = 8          # rows of the merged cell under the header to type into
+MID_GROUPS = {"MID", "Mini Mid", "MEGA MID"}
+MID_TRAINEE_MAX = 2
+MINI_MID_TARGET = 3
+RESERVE_RE = re.compile(r"stand\s*-?by|fill\s*-?\s*in", re.I)
+JODIES_HEAD = "Jodies"
+JODIES_ROWS = 8
 GOOD = "Good"
-STATUSES = [GOOD] + UNABLE_CATS                   # the roster's Status column dropdown
+STATUSES = [GOOD] + UNABLE_CATS
 EVAL_TAB = "Ready For Eval"
-EVAL_SECTIONS = {"Command": 0, "Shadow": 5}       # first column of each section (A, F)
+EVAL_SECTIONS = {"Command": 0, "Shadow": 5}
 EVAL_HEADERS = ["Name", "School House", "Added By", "Date Added"]
-EVAL_FIRST_ROW = 3                                 # row 4: title, section name, column headers above it
+EVAL_FIRST_ROW = 3
 NEW_ROLE = "AL Prospective"
-# Role dropdown values that can carry a cert, by cert set. Other roles (commanders...) have no cert version
-# in the sheet's dropdown, and ropes are already C&S. Drill Prospectives work exactly like AL Prospectives.
 AL_ROLES = {frozenset(): "AL Prospective", frozenset({"Command"}): "AL Prospective [C]",
             frozenset({"Shadow"}): "AL Prospective [S]", frozenset({"Command", "Shadow"}): "AL Prospective [C&S]"}
 DRILL_ROLES = {frozenset(): "Drill Prospective", frozenset({"Command"}): "Drill Prospective [C]",
@@ -328,21 +289,16 @@ DRILL_ROLES = {frozenset(): "Drill Prospective", frozenset({"Command"}): "Drill 
 PROSPECTIVE_ROLES = (AL_ROLES, DRILL_ROLES)
 CERT_ROLES = {frozenset({"Command"}): "Command Cert", frozenset({"Shadow"}): "Shadow Cert",
               frozenset({"Command", "Shadow"}): "C & S Cert"}
-ROPES = {"Green": "G", "Yellow": "Y", "Red": "R", "Black": "BR"}   # rope -> name tag
+ROPES = {"Green": "G", "Yellow": "Y", "Red": "R", "Black": "BR"}
 ROPE_TAGS = {"G", "Y", "R", "BR", "B", "BK", "BLK"}
 CERT_TAGS = {"C", "S", "C&S"}
-# roles /addrope may replace with "<Color> Rope". Leadership roles (AL Commander, Superflight Admin...)
-# are kept and only the name tag changes.
 ROPE_REPLACES = set(AL_ROLES.values()) | set(DRILL_ROLES.values()) | set(CERT_ROLES.values()) | \
     {f"{r} Rope" for r in ROPES}
-# what /removerope can set the role back to (the sheet's Role dropdown, minus ropes)
 UNROPE_ROLES = ["C & S Cert", "AL Prospective [C&S]", "AL Prospective [C]", "AL Prospective [S]", "AL Prospective",
                 "Command Cert", "Shadow Cert", "Drill Prospective [C&S]", "Drill Prospective [C]",
                 "Drill Prospective [S]", "Drill Prospective"]
 
 class RetryHTTPClient(gspread.http_client.HTTPClient):
-    """Google allows 60 reads a minute. When it says 'too many' (429) or has a hiccup (5xx), wait and
-    try again - about 1.5 minutes in all - instead of failing the command."""
     WAITS = (2, 4, 8, 15, 30, 30)
 
     def request(self, *args, **kwargs):
@@ -351,12 +307,11 @@ class RetryHTTPClient(gspread.http_client.HTTPClient):
             try:
                 return super().request(*args, **kwargs)
             except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
-                if wait is None:   # the connection dropped / timed out (a network blip): try again too
+                if wait is None:
                     raise
                 print(f"Google Sheets connection problem ({type(e).__name__}) - trying again in {wait}s")
                 time.sleep(wait)
             except gspread.exceptions.APIError as e:
-                # the real HTTP status: Google's own error pages (502...) aren't JSON, so e.code is -1 for them
                 code = getattr(getattr(e, "response", None), "status_code", None) or e.code
                 if wait is None or not (code == 429 or code >= 500):
                     raise
@@ -364,27 +319,15 @@ class RetryHTTPClient(gspread.http_client.HTTPClient):
                 time.sleep(wait)
 
 
-# ------------------------------------------------------------ local copy of the sheet (SQLite)
-# The bot reads the sheet from a local copy (sheet_mirror.db) instead of asking Google every time, so it's
-# fast and doesn't hit Google's 60-reads-a-minute limit. The sheet is still what people see and edit:
-#   - hand edits reach the copy right away through the Apps Script in apps_script.gs (it pings the bot)
-#   - BACKUP (keep it - never remove): every minute the bot also re-reads the whole sheet in ONE request,
-#     in case a ping was missed (a paste the script didn't report, the script not set up, the bot restarting)
-#   - every command re-syncs the copy once when it starts (one request), so it plans on what's there now
-#   - every write still re-reads the exact cells live first and stops if someone changed them
-#   - anything the bot writes marks that tab out of date, so the next read fetches it fresh
-# Only plain value reads use the copy; single cells (acell), formulas / unformatted values, formats and
-# the before-write checks always go to Google.
 import sqlite3
 import threading
 from urllib.parse import unquote
 
 MIRROR_DB = os.getenv("MIRROR_DB", "sheet_mirror.db")
-SYNC_PORT = int(os.getenv("SYNC_PORT", "8787") or 0)       # where apps_script.gs pings the bot
-SYNC_KEY = os.getenv("SYNC_KEY", "").strip()                 # shared secret the script sends
-MIRROR_POLL = 60                                             # the backup check, seconds
+SYNC_PORT = int(os.getenv("SYNC_PORT", "8787") or 0)
+SYNC_KEY = os.getenv("SYNC_KEY", "").strip()
+MIRROR_POLL = 60
 _A1_PART = re.compile(r"^\$?([A-Z]*)\$?(\d*)$")
-# spreadsheet batchUpdate requests that never change a cell's value (dropdowns, colors, borders)
 _VALUE_SAFE_REQS = {"setDataValidation", "addConditionalFormatRule", "deleteConditionalFormatRule",
                     "updateConditionalFormatRule", "updateBorders", "addBanding", "deleteBanding",
                     "updateBanding", "updateDimensionProperties"}
@@ -395,7 +338,6 @@ def _q(title: str) -> str:
 
 
 def _split_range(rng: str):
-    """"'Morning'!A1:B2" -> ("Morning", "A1:B2"); "'Morning'" -> ("Morning", ""). None if no tab name."""
     s = (rng or "").strip()
     if s.startswith("'"):
         i, out = 1, []
@@ -426,7 +368,6 @@ def _col_index(letters: str) -> int:
 
 
 def _a1_bounds(part: str):
-    """'B2:D' -> (row0, row1 or None, col0, col1 or None), 0-based, end exclusive. None if not plain A1."""
     if not part:
         return 0, None, 0, None
     a, _, b = part.upper().partition(":")
@@ -440,7 +381,6 @@ def _a1_bounds(part: str):
 
 
 def _trim(vals) -> list:
-    """Like Google's answer: no empty cells at the end of a row, no empty rows at the end."""
     out = [list(r) for r in vals]
     for r in out:
         while r and r[-1] == "":
@@ -464,16 +404,14 @@ def _diff(old, new, limit=300) -> list:
 
 
 class SheetMirror:
-    """{tab title: its values} kept in memory and saved to SQLite (so a restart, or Google being down,
-    still has the last copy). See the note above."""
 
     def __init__(self, path: str):
         self.lock = threading.RLock()
-        self.tabs = {}   # title -> {"grid", "fresh", "gen", "t", "bot"}
+        self.tabs = {}
         self.client = None
         self.last_full = 0.0
         self.last_ping = 0.0
-        self.on_change = None   # called with {title: [changed cells]} when the sheet changed
+        self.on_change = None
         self.db = sqlite3.connect(path, check_same_thread=False)
         with self.lock:
             self.db.executescript(
@@ -490,8 +428,6 @@ class SheetMirror:
             return list(self.tabs)
 
     def _store(self, title: str, grid: list, gen: int):
-        """Saves a fresh read. Returns (changed cells, who changed them) - or None if the bot wrote to
-        the tab while this read was on its way (then the tab stays out of date)."""
         with self.lock:
             e = self.tabs.get(title)
             if e and e["gen"] != gen:
@@ -508,8 +444,6 @@ class SheetMirror:
             return changed, ("bot" if bot else "sheet")
 
     def refresh(self, titles=None) -> dict:
-        """Re-reads these tabs (default: every tab in the copy) in ONE request.
-        Returns {title: (grid, changed cells, source)}."""
         with self.lock:
             titles = list(dict.fromkeys(titles if titles is not None else self.tabs))
             gens = {t: self.tabs[t]["gen"] if t in self.tabs else 0 for t in titles}
@@ -520,7 +454,6 @@ class SheetMirror:
         except gspread.exceptions.APIError as e:
             if getattr(e, "code", 0) != 400:
                 raise
-            # a tab was renamed or deleted: forget the ones that are gone and try again
             have = {s["properties"]["title"] for s in book.fetch_sheet_metadata(
                 params={"fields": "sheets(properties(title))"})["sheets"]}
             gone = [t for t in titles if t not in have]
@@ -544,7 +477,6 @@ class SheetMirror:
         return out
 
     def check(self, titles=None, why="") -> dict:
-        """refresh + tell the bot what changed (clears its suggestion caches...)."""
         got = self.refresh(titles)
         changed = {t: (cells, src) for t, (_, cells, src) in got.items() if cells}
         if changed and self.on_change:
@@ -555,11 +487,8 @@ class SheetMirror:
         return changed
 
     def grid(self, title: str) -> list:
-        """The tab's values: from the copy when it's up to date, otherwise read now (one request)."""
         b = _undo.get() if "_undo" in globals() else None
         if b is not None and not b.get("mirror_synced"):
-            # a command / button / form just started: bring the whole copy up to date once (one request),
-            # so it plans on exactly what the sheet says now - like it did when it read Google directly
             b["mirror_synced"] = True
             if time.time() - self.last_full > 2:
                 try:
@@ -581,7 +510,6 @@ class SheetMirror:
             return e["grid"]
 
     def wrote(self, titles=None):
-        """The bot changed these tabs (None = it could be any of them): read them fresh next time."""
         with self.lock:
             for t in (self.tabs if titles is None else titles):
                 if t in self.tabs:
@@ -589,7 +517,6 @@ class SheetMirror:
                     e.update(fresh=False, gen=e["gen"] + 1, bot=True)
 
     def mismatch(self, title: str, part: str, values) -> None:
-        """A live read (a before-write check) saw something the copy doesn't have: re-read that tab."""
         with self.lock:
             e = self.tabs.get(title)
             if not e or not e["fresh"]:
@@ -612,7 +539,6 @@ MIRROR = SheetMirror(MIRROR_DB)
 
 
 class MirrorHTTPClient(RetryHTTPClient):
-    """Plain value reads come from MIRROR; every write tells MIRROR which tabs it touched."""
 
     def raw_batch_get(self, id, ranges):
         return super().values_batch_get(id, ranges, params={"majorDimension": "ROWS"})
@@ -623,7 +549,7 @@ class MirrorHTTPClient(RetryHTTPClient):
             p.get("majorDimension", "ROWS") == "ROWS" and "dateTimeRenderOption" not in p
         sp = _split_range(range) if plain and id == SHEET_ID else None
         b = _a1_bounds(sp[1]) if sp else None
-        single = bool(sp and sp[1] and ":" not in sp[1])   # acell: used to check a cell - always live
+        single = bool(sp and sp[1] and ":" not in sp[1])
         if b is None or single:
             resp = super().values_get(id, range, params)
             if sp and id == SHEET_ID and plain:
@@ -638,7 +564,6 @@ class MirrorHTTPClient(RetryHTTPClient):
         return out
 
     def values_batch_get(self, id, ranges, params=None):
-        """Always live (it's what the before-write checks use); a difference from the copy re-reads that tab."""
         resp = super().values_batch_get(id, ranges, params)
         p = {k: v for k, v in (params or {}).items() if v is not None and k != "ranges"}
         if id == SHEET_ID and p.get("valueRenderOption", "FORMATTED_VALUE") == "FORMATTED_VALUE":
@@ -649,9 +574,6 @@ class MirrorHTTPClient(RetryHTTPClient):
         return resp
 
     def fetch_sheet_metadata(self, id, params=None):
-        """The plain tab list (worksheets: next_tabs, _find_tab... ~20 callers, each a Google read against
-        the quota) is reused for 20 s; any write clears it (a tab added / deleted / renamed by the bot shows at once).
-        Format / banding reads (params given) are always live."""
         if params is not None:
             return super().fetch_sheet_metadata(id, params)
         hit = self._meta.get(id)
@@ -688,7 +610,7 @@ class MirrorHTTPClient(RetryHTTPClient):
         elif path.endswith(":batchUpdate"):
             reqs = (body or {}).get("requests", [])
             if reqs and all(set(r) <= _VALUE_SAFE_REQS for r in reqs):
-                return []   # only dropdowns / colors / borders: no value changed
+                return []
             return None
         else:
             return None
@@ -699,28 +621,22 @@ class MirrorHTTPClient(RetryHTTPClient):
 gc = gspread.service_account(filename=CREDS_FILE, http_client=MirrorHTTPClient)
 MIRROR.client = gc.http_client
 book = gc.open_by_key(SHEET_ID)
-write_lock = asyncio.Lock()  # one edit at a time
+write_lock = asyncio.Lock()
 _tabs = {}
 
 
 def tab(name: str):
-    """Worksheet handle, looked up once. book.worksheet costs a read request every call, and Google
-    only allows 60 reads a minute."""
     if name not in _tabs:
         _tabs[name] = book.worksheet(name)
     return _tabs[name]
 
 
-# ---------------------------------------------------------------- helpers
 def norm(name: str) -> str:
-    """Used for MATCHING only - the sheet always keeps the full name with its tag."""
     return re.sub(r"\s+", " ", re.sub(r"\[.*?\]|\(.*?\)", "", name or "")).strip().lower()
 
 
-# ---- Role Key renames: a role or name tag renamed on the Role Key keeps working everywhere. The bot's code knows
-# roles by their original names ('Black Rope', '[BR]'); these map the sheet's current names back to them.
 ROLE_RENAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "role_renames.json")
-_renames = {"roles": {}, "tags": {}}   # {original lower: current} for roles; {original upper (no []): current} tags
+_renames = {"roles": {}, "tags": {}}
 try:
     with open(ROLE_RENAMES_FILE, encoding="utf-8") as _f:
         _renames.update(json.load(_f))
@@ -731,7 +647,6 @@ except Exception as e:
 
 
 def role_orig(name: str) -> str:
-    """The bot's own name for a Role the Role Key renamed ('Rope Black' -> 'Black Rope'); else unchanged."""
     low = (name or "").strip().lower()
     if not low:
         return name
@@ -739,13 +654,11 @@ def role_orig(name: str) -> str:
 
 
 def tag_orig(tag: str) -> str:
-    """'BRP' -> 'BR' when the Role Key renamed the tag [BR] to [BRP] (no brackets either way)."""
     up = (tag or "").strip().strip("[]").upper()
     return next((o for o, now in _renames["tags"].items() if now.strip("[] ").upper() == up and o != up), tag)
 
 
 def key(name: str) -> str:
-    """'C-Dub [MG]' -> 'cdub' so people can type it however they want."""
     return re.sub(r"[^a-z0-9]", "", norm(name))
 
 
@@ -754,7 +667,6 @@ def a1(r: int, c: int) -> str:
 
 
 def col_letter(c: int) -> str:
-    """0 -> 'A', 9 -> 'J'."""
     return re.sub(r"\d", "", a1(0, c))
 
 
@@ -775,7 +687,6 @@ def as_text(v) -> str:
 
 
 def flight_matches(flight_name: str, query: str | None) -> bool:
-    """'B', 'bravo', 'Bravo' all match Bravo."""
     if not query:
         return True
     q, f = query.strip().lower(), flight_name.strip().lower()
@@ -788,7 +699,6 @@ def where(f, s) -> str:
 
 
 def match_items(items, query: str, name_of):
-    """Exact match first, then starts-with, then contains (all ignoring tags/punctuation)."""
     q = key(query)
     if not q:
         return []
@@ -800,15 +710,12 @@ def match_items(items, query: str, name_of):
 
 
 def is_away(house: str) -> bool:
-    """School house column says something other than a hall (AFI, Waiver, Graduating, CQ...)."""
     return bool(house) and house.strip().lower() not in HALLS
 
 
-# What each role / name tag counts as. The Role Key tab is the real source (people edit it there);
-# these are the defaults it's built from, and the fallback if the tab can't be read.
 COUNTS = {"None": frozenset(), "Command": frozenset({"Command"}), "Shadow": frozenset({"Shadow"}),
           "C&S": frozenset({"Command", "Shadow"})}
-DEFAULT_ROLES = [  # role, counts as, name tag, what it means
+DEFAULT_ROLES = [
     ("Black Rope", "C&S", "[BR]", "Black rope, has C&S"),
     ("Red Rope", "C&S", "[R]", "Red rope, has C&S"),
     ("Yellow Rope", "C&S", "[Y]", "Yellow rope, has C&S"),
@@ -830,7 +737,7 @@ DEFAULT_ROLES = [  # role, counts as, name tag, what it means
     ("AL Commander", "C&S", "", "Airman Leader Commander"),
     ("AL Vice Commander", "C&S", "", "Airman Leader Vice Commander"),
 ]
-DEFAULT_TAGS = [  # tag, counts as, what it means
+DEFAULT_TAGS = [
     ("[C]", "Command", "Has the Command cert"), ("[S]", "Shadow", "Has the Shadow cert"),
     ("[C&S]", "C&S", "Has both certs"), ("[BR]", "C&S", "Black rope"), ("[R]", "C&S", "Red rope"),
     ("[Y]", "C&S", "Yellow rope"), ("[G]", "C&S", "Green rope"), ("[SFA]", "None", "SuperFlight Admin"),
@@ -843,7 +750,6 @@ _role_key = {"t": 0.0, "roles": None, "tags": None}
 
 
 def role_key() -> tuple[dict, dict]:
-    """({role lowercase: certs}, {tag lowercase: certs}) from the Role Key tab, cached 10 minutes."""
     if _role_key["roles"] is None or time.time() - _role_key["t"] > 600:
         roles = {r.lower(): COUNTS[c] for r, c, _, _ in DEFAULT_ROLES}
         tags = {t.lower(): COUNTS[c] for t, c, _ in DEFAULT_TAGS}
@@ -859,7 +765,6 @@ def role_key() -> tuple[dict, dict]:
 
 
 def explicit_certs(role: str, name: str = "") -> set:
-    """Certs from someone's Role and the [tags] on their name, per the Role Key tab."""
     roles, tags = role_key()
     out = set(roles.get((role or "").strip().lower(), frozenset()))
     for t in re.findall(r"\[[^\]]*\]", f"{name} {role}"):
@@ -897,17 +802,16 @@ def find_sheet_date(grid) -> str | None:
 
 
 class Layout:
-    """Parsed view of one session tab."""
 
     def __init__(self, session: str, grid):
         self.session = session
         self.grid = grid
         self.roster = []
         self.flights = []
-        self.side = []          # (label, name, row, col) for MID / Mini Mid / etc.
-        self.groups = []        # MID / Mini Mid / MEGA boxes with their spots (see attach_groups)
-        self.reserve = []       # [(label, [(row, col)...])] STANDBY / FILL IN AS NEEDED box cells (attach_groups)
-        self.editable = set()   # (row, col) cells the bot may write
+        self.side = []
+        self.groups = []
+        self.reserve = []
+        self.editable = set()
         self.sheet_date = find_sheet_date(grid)
         self._parse_roster()
         self._parse_flights()
@@ -960,28 +864,21 @@ class Layout:
                 "status": cell(g, r, cols.get("status")),
             })
             m = self.roster[-1]
-            # why they're away this session, or "" - the Status column, else a status in the hall column
             m["away"] = m["status"] if m["status"] and m["status"].lower() != GOOD.lower() else \
                 (m["house"] if is_away(m["house"]) else "")
             for k in ("skip", "standby", "role"):
                 if k in cols:
                     self.editable.add((r, cols[k]))
         self.by_key = {key(m["name"]): m for m in self.roster}
-        # /addtrainee writes the row right below the last name (it already has the checkboxes);
-        # /removetrainee moves everyone below the removed person up a row; /addrope renames
         self.next_roster_row = (self.roster[-1]["row"] if self.roster else hr) + 1
         self.roster_top = hr + 1
         self.editable |= {(r, c) for r in range(self.roster_top, self.next_roster_row + 1) for c in self.roster_cols}
 
     def roster_values(self, r: int) -> dict:
-        """col -> value to write for roster row r (checkbox columns as real True/False)."""
         boxes = {self.cols.get("skip"), self.cols.get("standby")}
         return {c: is_true(cell(self.grid, r, c)) if c in boxes else cell(self.grid, r, c) for c in self.roster_cols}
 
     def remove_roster_row(self, r: int) -> list:
-        """Changes that drop roster row r and move every row below it up one (rows aren't deleted,
-        so the flights beside the roster don't move). The emptied last row is cleared, boxes included -
-        fix_roster_rows then takes its checkboxes and borders away."""
         last = self.next_roster_row - 1
         changes = []
         for rr in range(r, last + 1):
@@ -1003,8 +900,6 @@ class Layout:
                 hall = ""
                 for rr in range(r - 1, -1, -1):
                     t = cell(g, rr, c + 1)
-                    # a 'Dolan Hall' header: nothing in the label column, 'X Hall' - a name above like
-                    # 'Godshall' made the Afternoon's Golf-India a hall of their own
                     if not cell(g, rr, c) and re.fullmatch(r"\S.*\s+hall", t, re.I):
                         hall = re.sub(r"\s*hall\s*", "", t, flags=re.I).strip()
                         break
@@ -1015,7 +910,7 @@ class Layout:
                     if lab.lower() == "flight" or not (lab or nm or tr):
                         break
                     pos = POSITIONS.get(lab.lower())
-                    if pos:  # "None" / blank rows are unused slots
+                    if pos:
                         slots.append({
                             "pos": pos, "name": nm, "training": is_true(tr), "train_raw": tr,
                             "row": rr, "name_col": c + 1, "train_col": c + 2, "label": lab, "label_col": c,
@@ -1023,13 +918,11 @@ class Layout:
                         if pos in FILLABLE or pos in EVAL_ROWS:
                             self.editable.add((rr, c + 1))
                         if pos in OTHER or pos in EVAL_ROWS:
-                            # Command / Shadow rows can be turned into eval rows and back (label too)
                             self.editable |= {(rr, c + 2), (rr, c)}
                     rr += 1
                 self.flights.append({"flight": cell(g, r, c + 1), "hall": hall, "slots": slots})
 
     def _parse_side_groups(self):
-        """Roster names sitting anywhere outside the flights and roster table (MID, Mini Mid...)."""
         g = self.grid
         for r, row in enumerate(g):
             for c, v in enumerate(row):
@@ -1049,23 +942,19 @@ class Layout:
                         break
                 self.side.append((label or "Other", str(v).strip(), r, c))
                 if RESERVE_RE.search(label):
-                    self.editable.add((r, c))   # the bot takes a name out of the box when it slots them
+                    self.editable.add((r, c))
 
     def attach_groups(self, fmt: dict):
-        """MID / Mini Mid / MEGA boxes. fmt[(row, col)] = (background hex, has all four borders).
-        A group is a yellow header cell ('Mini Mid'), widened over the empty same-colored cells next
-        to it; its spots are the bordered cells below, and spots under an 'IN TRAINING' row are
-        training spots. Group spots become editable."""
-        self.fmt = fmt   # (kept: relayout rebuilds this tab after a planned change without asking Google again)
+        self.fmt = fmt
         g, self.groups = self.grid, []
         skip = self.block_cols | self.roster_cols
-        used = set()   # header cells already read as part of a two-cell header
+        used = set()
         for r, row in enumerate(g):
             for c, v in enumerate(row):
                 if (r, c) in used or c in skip:
                     continue
                 two = f"{str(v).strip()} {cell(g, r, c + 1)}".lower()
-                if cell(g, r, c + 1) and two in GROUP_NAMES:   # "MEGA" | "MID" = one MEGA MID box
+                if cell(g, r, c + 1) and two in GROUP_NAMES:
                     gname, cols = GROUP_NAMES[two], [c, c + 1]
                     used.add((r, c + 1))
                 else:
@@ -1090,7 +979,6 @@ class Layout:
                 if slots:
                     self.groups.append({"name": gname, "slots": slots})
                     self.editable |= {(s["row"], s["col"]) for s in slots}
-        # STANDBY / FILL IN AS NEEDED boxes: the bordered cells under their header (STANDBY listed first)
         for r, row in enumerate(g):
             for c, v in enumerate(row):
                 if c in skip or not RESERVE_RE.search(str(v)) or key(str(v)) in self.by_key:
@@ -1111,7 +999,6 @@ class Layout:
         k = key(name)
         return [s for grp in self.groups for s in grp["slots"] if s["name"] and key(s["name"]) == k]
 
-    # lookups
     def find_member(self, query: str):
         return match_items(self.roster, query, lambda m: m["name"])
 
@@ -1124,20 +1011,15 @@ class Layout:
         return [lab for lab, nm, _, _ in self.side if key(nm) == k]
 
     def reserve_spots(self, name: str = None):
-        """(row, col) of names in hand-made STANDBY / FILL IN AS NEEDED boxes beside the flights (all of them,
-        or just this person's). Those people are free to march, not assigned."""
         return [(r, c) for lab, nm, r, c in self.side if RESERVE_RE.search(lab) and (name is None or key(nm) == key(name))]
 
     def jodies(self):
-        """((row, col) of the 'Jodies' header, the text typed under it) - one merged cell or several rows,
-        down to the first empty row. (None, "") if the tab has no Jodies box."""
         g, skip = self.grid, self.block_cols | self.roster_cols
         for r, row in enumerate(g):
             for c, v in enumerate(row):
                 if c in skip or str(v).strip().lower() != JODIES_HEAD.lower():
                     continue
                 lines, rr = [], r + 1
-                # the whole box (a blank line in it doesn't end it), then on down while there's text right under it
                 while (rr <= r + JODIES_ROWS or cell(g, rr, c) or cell(g, rr, c + 1)) and rr < len(g):
                     lines += [t for t in (cell(g, rr, c), cell(g, rr, c + 1)) if t]
                     rr += 1
@@ -1145,15 +1027,11 @@ class Layout:
         return None, ""
 
     def jodies_cells(self):
-        """((row, col) where the Jodies text goes - right under the header, [(row, col) of every cell that has
-        Jodies text now]). (None, []) if the tab has no Jodies box."""
         hdr, _ = self.jodies()
         if not hdr:
             return None, []
         g, (r, c), out = self.grid, hdr, []
         rr = r + 1
-        # the whole box (JODIES_ROWS rows - text typed lower down, under a blank line, counts too), then on down
-        # while there's still text right under it
         while rr <= r + JODIES_ROWS or cell(g, rr, c) or cell(g, rr, c + 1):
             if rr >= len(g):
                 break
@@ -1167,7 +1045,6 @@ class Layout:
 
 
 class Certs:
-    """Cert info combined across both session tabs."""
 
     def __init__(self, layouts):
         self.explicit, self.seen = {}, {}
@@ -1175,8 +1052,6 @@ class Certs:
             for m in lay.roster:
                 k = key(m["name"])
                 self.explicit.setdefault(k, set()).update(explicit_certs(m["role"], m["name"]))
-            # guiding before counts as being able to guide. Command / Shadow certs come only from the role /
-            # name tag: someone sitting in a row with Training? unticked isn't certified because of it
             for f in lay.flights:
                 for s in f["slots"]:
                     if s["name"] and s["pos"] == "Guide":
@@ -1187,7 +1062,6 @@ class Certs:
         return self.explicit.get(k, set()) | self.seen.get(k, set())
 
     def status(self, name: str, pos: str) -> str:
-        """'cert' = certified for pos, 'cross' = has only the OTHER cert (working toward pos), 'none'."""
         if pos in self.has(name):
             return "cert"
         if pos in OTHER and OTHER[pos] in self.explicit.get(key(name), set()):
@@ -1199,8 +1073,6 @@ class Certs:
 
 
 class EvalTab:
-    """The Ready For Eval tab: a Command section and a Shadow section side by side,
-    each with Name / School House / Added By / Date Added rows under its headers."""
 
     def __init__(self, grid):
         self.grid = grid
@@ -1216,7 +1088,6 @@ class EvalTab:
         last = max([EVAL_FIRST_ROW, len(grid)]) + 60
         self.editable = {(r, c + i) for c in self.c.values() for r in range(EVAL_FIRST_ROW, last)
                          for i in range(len(EVAL_HEADERS))}
-        # Evaluators section: only its Name column is ever written (the boxes are formulas)
         self.ev_col = next((c for c, v in enumerate(grid[1] if len(grid) > 1 else [])
                             if v.strip().lower() == EVALUATOR_HEADER.lower()), None)
         self.evaluators = [] if self.ev_col is None else \
@@ -1228,13 +1099,11 @@ class EvalTab:
         return next(((r, vals) for r, vals in self.entries[sec] if key(vals[0]) == key(name)), None)
 
     def add(self, sec: str, values: list) -> list:
-        """Changes that put this row at the bottom of the section."""
         rows = [r for r, _ in self.entries[sec]]
         r = max(rows) + 1 if rows else EVAL_FIRST_ROW
         return [(r, self.c[sec] + i, cell(self.grid, r, self.c[sec] + i), v) for i, v in enumerate(values)]
 
     def remove(self, sec: str, name: str) -> list:
-        """Changes that drop this person and move everyone below them up a row (no gaps)."""
         old = self.entries[sec]
         keep = [vals for _, vals in old if key(vals[0]) != key(name)]
         if len(keep) == len(old):
@@ -1251,9 +1120,8 @@ def _rgb(h: str) -> dict:
 
 
 def format_eval_tab(ws):
-    """Writes the headers and formatting. Only run on an empty tab (adding banding twice errors)."""
     sid, n = ws.id, len(EVAL_HEADERS)
-    colors = {"Command": ("FF6D01", "FFF1E8"), "Shadow": ("9900FF", "F5EBFF")}  # the sheet's cert colors
+    colors = {"Command": ("FF6D01", "FFF1E8"), "Shadow": ("9900FF", "F5EBFF")}
     last_col = max(EVAL_SECTIONS.values()) + n
     rows = [["Ready for Eval"] + [""] * (last_col - 1), [""] * last_col, [""] * last_col]
     for sec, c in EVAL_SECTIONS.items():
@@ -1303,7 +1171,7 @@ def format_eval_tab(ws):
             reqs.append({"updateDimensionProperties": {
                 "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": c + i, "endIndex": c + i + 1},
                 "properties": {"pixelSize": w}, "fields": "pixelSize"}})
-    gap = min(EVAL_SECTIONS.values()) + n  # the spacer column between the sections
+    gap = min(EVAL_SECTIONS.values()) + n
     reqs.append({"updateDimensionProperties": {
         "range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": gap, "endIndex": gap + 1},
         "properties": {"pixelSize": 28}, "fields": "pixelSize"}})
@@ -1313,26 +1181,20 @@ def format_eval_tab(ws):
 EVALUATOR_HEADER = "Evaluators"
 
 
-EVALUATOR_LAST = 200    # the section's formulas run to this row
+EVALUATOR_LAST = 200
 
 
 def evaluator_formula(lay: Layout, me: str) -> str:
-    """Sheet formula for one Morning/Afternoon box. 'Good' (green) = free to evaluate that session.
-    Anything else is red and says why: Not on roster / their Status (AFI, Graduating...) / Skipping /
-    Evaluating (already an Eval Officer) / Marching (in a Guide/Command/Shadow slot or a MID / Mini Mid /
-    MEGA spot). Must match evaluator_free."""
     ncol = lambda col: a1(0, col)[:-1]
     sess = lay.session
     ref = lambda col: f"'{sess}'!${ncol(col)}:${ncol(col)}"
     name, skip, status = (ref(lay.cols[k]) for k in ("name", "skip", "status"))
     flight_cols = sorted({s["name_col"] for f in lay.flights for s in f["slots"]})
     group_cols = sorted({s["col"] for g in lay.groups for s in g["slots"]})
-    # only the name outside the [brackets] counts: 'Name', 'Name [any tag]' or 'Name[any tag]'
     pats = ('base', 'base&"[*"', 'base&" [*"')
     slotted = [f'SUMPRODUCT(COUNTIFS({ref(c - 1)},{{"Guide","Command","Shadow"}},{ref(c)},{p}))'
                for c in flight_cols for p in pats]
     slotted += [f"COUNTIF({ref(c)},{p})" for c in group_cols for p in pats]
-    # evaluating = 'Name [Eval Officer]' (or 'Name[Eval Officer]') in a slot (or an old-style 'Eval Officer' row)
     evaluating = [f'COUNTIF({ref(c)},base&" [{EVAL_OFFICER}]")+COUNTIF({ref(c)},base&"[{EVAL_OFFICER}]")'
                   f'+COUNTIFS({ref(c - 1)},"{EVAL_OFFICER}",{ref(c)},full)' for c in flight_cols]
     return (f'=IF({me}="","",LET(idx,IFERROR(MATCH({me},{name},0),IFERROR(MATCH({me}&" [*",{name},0),0)),'
@@ -1344,24 +1206,18 @@ def evaluator_formula(lay: Layout, me: str) -> str:
 
 
 def ensure_evaluator_section(ws, layouts: dict) -> bool:
-    """Adds the Evaluators section (Name | Morning | Afternoon) right of the Shadow section, or brings
-    an existing one's formulas and colors up to date. Names are filled by /addevaluator (or the roster
-    dropdown); the boxes are sheet formulas (see evaluator_formula), green 'Good' / red otherwise.
-    Returns True if it changed anything."""
     grid = ws.get_all_values()
-    c = max(EVAL_SECTIONS.values()) + len(EVAL_HEADERS) + 1          # leave one spacer column
+    c = max(EVAL_SECTIONS.values()) + len(EVAL_HEADERS) + 1
     sid, last = ws.id, EVALUATOR_LAST
     exists = cell(grid, 1, c).lower() == EVALUATOR_HEADER.lower()
     ncol = lambda col: a1(0, col)[:-1]
     formulas = [[evaluator_formula(layouts["Morning"], f"${ncol(c)}{r + 1}"),
                  evaluator_formula(layouts["Afternoon"], f"${ncol(c)}{r + 1}")] for r in range(EVAL_FIRST_ROW, last)]
     if exists:
-        # EVERY row's formulas must still point at their own row (deleting / moving name cells by hand shifted
-        # them: 11/23 Kwong's row read the empty row under it, so his boxes were blank) - not just the first
         cur = ws.get(f"{a1(EVAL_FIRST_ROW, c + 1)}:{a1(last - 1, c + 2)}", value_render_option="FORMULA") or []
         cur += [[]] * (len(formulas) - len(cur))
         if all([str(x).replace("'", "") for x in (row + ["", ""])[:2]] == [f.replace("'", "") for f in want]
-               for row, want in zip(cur, formulas)):   # (Sheets drops the quotes)
+               for row, want in zip(cur, formulas)):
             return False
     elif any(cell(grid, r, c + i) for r in range(len(grid)) for i in range(3)):
         print("Ready For Eval: columns for the Evaluators section aren't empty - skipped")
@@ -1382,7 +1238,7 @@ def ensure_evaluator_section(ws, layouts: dict) -> bool:
                           "values": [{"userEnteredValue": f'=AND({first}<>"", {first}<>"{GOOD}")'}]},
             "format": {"backgroundColor": _rgb("EA4335"), "textFormat": white_bold}}}}},
     ]
-    if exists:  # update in place: new formulas, and swap the old color rules for the new ones
+    if exists:
         ws.update(values=formulas, range_name=a1(EVAL_FIRST_ROW, c + 1), value_input_option="USER_ENTERED")
         meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats(ranges))"})
         rules = next(s.get("conditionalFormats", []) for s in meta["sheets"] if s["properties"]["sheetId"] == sid)
@@ -1431,7 +1287,6 @@ def ensure_evaluator_section(ws, layouts: dict) -> bool:
 
 
 def load_evals():
-    """The Ready For Eval tab, created (or set up, if it's empty) the first time it's needed."""
     try:
         ws = tab(EVAL_TAB)
     except gspread.WorksheetNotFound:
@@ -1445,7 +1300,6 @@ def load_evals():
 
 
 class TrainerTab:
-    """The Trainers tab: one row per trainer, with their trainee next to them."""
 
     def __init__(self, grid):
         self.grid = grid
@@ -1453,8 +1307,8 @@ class TrainerTab:
         self.c = {k: (head.index(h.lower()) if h.lower() in head else i)
                   for i, (k, h) in enumerate(zip(TRAINER_KEYS, TRAINER_HEADERS))}
         self.rows, last = [], 0
-        self.removed = []  # names on the hidden Removed Trainers tab (filled in by load_trainers)
-        self.loose_takes = []   # (row, value): a Takes Trainees mark on a row with no trainer (name cleared by hand)
+        self.removed = []
+        self.loose_takes = []
         for r in range(1, len(grid)):
             t = cell(grid, r, self.c["trainer"])
             takes = cell(grid, r, self.c["takes"])
@@ -1463,7 +1317,7 @@ class TrainerTab:
                     self.loose_takes.append((r, takes))
                 continue
             last = r
-            if takes.strip().lower() == "no":   # different job: never a trainee
+            if takes.strip().lower() == "no":
                 self.rows.append({"row": r, "trainer": t, "trainee": "", "ecerts": "", "for": "", "off": True,
                                   "takes": takes})
                 continue
@@ -1471,11 +1325,9 @@ class TrainerTab:
                               "ecerts": cell(grid, r, self.c["ecerts"]), "for": cell(grid, r, self.c["for"]),
                               "off": False, "takes": takes})
         self.next_row = last + 1
-        # cells the bot may write: everything but Trainer/Notes on existing rows, plus new rows below
         self.editable = {(p["row"], self.c[k]) for p in self.rows if not p["off"] for k in ("trainee", "ecerts", "for")}
         for r in range(self.next_row, self.next_row + 60):
             self.editable |= {(r, self.c[k]) for k in ("trainer", "trainee", "ecerts", "for", "takes")}
-        # Takes Trainees: only ever cleared by the bot (someone left the roster / a row with no trainer)
         self.editable |= {(r, self.c["takes"]) for r, _ in self.loose_takes}
         self.editable |= {(p["row"], self.c["takes"]) for p in self.rows if p["takes"]}
 
@@ -1483,11 +1335,9 @@ class TrainerTab:
         return next((p for p in self.rows if key(p["trainer"]) == key(name)), None)
 
     def removed_row(self, name: str):
-        """{'trainer': name} if /removetrainer took them off (so they aren't re-added), else None."""
         return next(({"trainer": n} for n in self.removed if key(n) == key(name)), None)
 
     def pair_of(self, name: str):
-        """(row, 'trainer'|'trainee', partner name) or (None, None, None)."""
         k = key(name)
         for p in self.rows:
             if not p["trainee"]:
@@ -1503,7 +1353,6 @@ class TrainerTab:
 
 
 def roster_names(data) -> dict:
-    """key -> name across both session rosters (Morning spelling wins)."""
     out = {}
     for _, lay in data.values():
         for m in lay.roster:
@@ -1520,15 +1369,10 @@ _command_fallback = contextvars.ContextVar("command_fallback", default=False)
 
 
 def starts_shadow(certs, name: str, pos: str) -> bool:
-    """Training starts on Shadow: someone with no cert yet is never put in a Command training row (unless
-    their pair's Training For on the Trainers tab says Command - see train_for). Except in fill_plans' last
-    pass: once every Shadow training row is taken, they train on Command instead of sitting out."""
     return pos == "Command" and not certs.has(name) and not _command_fallback.get()
 
 
 def train_for(certs, name: str, for_: str) -> str:
-    """A trainee's Training For: what the Trainers tab says, else Either - but Shadow for someone with no cert
-    (not in the last pass - see starts_shadow)."""
     for_ = for_ or "Either"
     return "Shadow" if for_ == "Either" and name and not certs.has(name) and not _command_fallback.get() else for_
 
@@ -1543,8 +1387,6 @@ def needed_position(certs, name: str) -> str:
 
 
 def ensure_trainers_tab():
-    """Creates the Trainers tab (filled with every C&S-certified person) if it doesn't exist yet.
-    Returns (worksheet, created?)."""
     try:
         return tab(TRAINERS_TAB), False
     except gspread.WorksheetNotFound:
@@ -1564,19 +1406,16 @@ def ensure_trainers_tab():
     return ws, True
 
 
-# ------------------------------------------------------------- Discord account <-> roster name
 LINKS_TAB = "Communication"
-OLD_LINKS_TAB = "Discord Links"   # what this tab was first called - renamed on startup
+OLD_LINKS_TAB = "Discord Links"
 LINK_HEADERS = ["Roster Name", "Discord Username", "Phone", "Linked On", "Linked By"]
-LINK_ID_C = 6      # G: the Discord ID (hidden - the bot needs it, people don't). F = Status (a formula).
+LINK_ID_C = 6
 LINK_ID_HEAD = "Discord ID"
-LINK_LAST_C = LINK_ID_C   # a removed person's row: A..G shift up together
-_links = {"t": 0.0, "rows": []}   # rows: (sheet row, discord id, discord username, roster name)
+LINK_LAST_C = LINK_ID_C
+_links = {"t": 0.0, "rows": []}
 
 
 def _comm_swap_phone_id(ws):
-    """Once: the first layout had the Discord ID in C (hidden) and Phone in G - Phone moves next to the Discord
-    usernames (C) and the ID to G (hidden). Values swap; nothing else on the tab moves."""
     g = ws.get_all_values()
     if cell(g, 0, 2) != "Discord ID":
         return
@@ -1601,23 +1440,21 @@ def _comm_swap_phone_id(ws):
 
 
 def ensure_links_tab():
-    """The Communication tab: one row per person on the roster, with the Discord username they linked
-    with /iam (blank until they do). The Discord ID column is hidden - the bot needs it, people don't."""
     if LINKS_TAB in _tabs:
         return _tabs[LINKS_TAB], False
-    by_name = {w.title.strip().lower(): w for w in book.worksheets()}  # sheet names ignore case
+    by_name = {w.title.strip().lower(): w for w in book.worksheets()}
     ws = by_name.get(LINKS_TAB.lower())
     if ws:
         first = ws.row_values(1)
         if first[:1] == LINK_HEADERS[:1]:
-            _comm_swap_phone_id(ws)   # (once - the first layout had the ID in C)
+            _comm_swap_phone_id(ws)
             _tabs[LINKS_TAB] = ws
             return ws, False
         if any(v.strip() for v in first) or any(any(v.strip() for v in r) for r in ws.get_all_values()):
             raise RuntimeError(f"The '{ws.title}' tab already has other data in it - not touching it.")
     else:
         ws = book.add_worksheet(title=LINKS_TAB, rows=200, cols=len(LINK_HEADERS))
-    old = by_name.get(OLD_LINKS_TAB.lower())  # first version of this tab - drop it if it never got a link
+    old = by_name.get(OLD_LINKS_TAB.lower())
     if old and len(old.get_all_values()) <= 1:
         book.del_worksheet(old)
     _tabs[LINKS_TAB] = ws
@@ -1627,7 +1464,7 @@ def ensure_links_tab():
     reqs = [{"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 1}},
                                        "fields": "gridProperties.frozenRowCount"}},
             {"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1},
-                            "cell": {"userEnteredFormat": {"backgroundColor": _rgb("5865F2"),  # Discord blurple
+                            "cell": {"userEnteredFormat": {"backgroundColor": _rgb("5865F2"),
                                                            "textFormat": {"bold": True, "foregroundColor": _rgb("FFFFFF")}}},
                             "fields": "userEnteredFormat(backgroundColor,textFormat)"}},
             {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": 2, "endIndex": 3},
@@ -1640,19 +1477,16 @@ def ensure_links_tab():
     return ws, True
 
 
-COMM_STYLE_MARK = "Status"   # F1 says this once the Communication tab has been styled
+COMM_STYLE_MARK = "Status"
 
 
 def style_communication(ws):
-    """Makes the Communication tab look nice. Safe to re-run (clears its own banding/colors first).
-    Adds a formula Status column (Linked / Not linked) and a 'Linked: x of y' counter - the bot
-    never writes those, so they can't get out of date."""
     sid, rows = ws.id, max(ws.row_count, 200)
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),bandedRanges(bandedRangeId),"
                                                        "conditionalFormats,basicFilter)"})
     me = next(s for s in meta["sheets"] if s["properties"]["sheetId"] == sid)
     ws.update(values=[[f'={{"{COMM_STYLE_MARK}";ARRAYFORMULA(IF(A2:A="","",IF(B2:B="","Not linked","Linked")))}}']],
-              range_name="F1", value_input_option="USER_ENTERED")   # (G is the Phone column - never written here)
+              range_name="F1", value_input_option="USER_ENTERED")
     ws.update(values=[["Linked", ""], ['=COUNTIF(B2:B,"?*")&" of "&COUNTA(A2:A)', ""]],
               range_name="H1", value_input_option="USER_ENTERED")
 
@@ -1699,7 +1533,6 @@ def style_communication(ws):
         {"updateBorders": {"range": rng(0, rows, 0, 6),
                            "bottom": {"style": "SOLID", "color": _rgb("D6D9FC")},
                            "innerHorizontal": {"style": "SOLID", "color": _rgb("E3E5FD")}}},
-        # the 'Linked x of y' counter, off to the right
         fmt(rng(0, 1, 7, 8), "backgroundColor,textFormat,horizontalAlignment,verticalAlignment", **header),
         fmt(rng(1, 2, 7, 8), "backgroundColor,textFormat,horizontalAlignment,verticalAlignment",
             backgroundColor=_rgb("F0F1FE"), horizontalAlignment="CENTER", verticalAlignment="MIDDLE",
@@ -1718,7 +1551,6 @@ def style_communication(ws):
 
 
 def load_links(force: bool = False) -> list:
-    """Every row of the Communication tab. Cached 5 minutes; the bot is normally the only writer."""
     if force or time.time() - _links["t"] > 300:
         ws, _ = ensure_links_tab()
         grid = ws.get_all_values()
@@ -1733,12 +1565,10 @@ def linked_name(user_id) -> str | None:
 
 
 def linked_user(name: str) -> str | None:
-    """Discord ID linked to this roster name (tags ignored), or None."""
     return next((i for _, i, _, n in load_links() if i and key(n) == key(name)), None)
 
 
 def sync_communication(names: dict) -> int:
-    """Adds a row for every roster name that doesn't have one yet. Returns how many were added."""
     ws, _ = ensure_links_tab()
     rows = load_links(force=True)
     have = {key(n) for *_, n in rows}
@@ -1754,8 +1584,6 @@ DEPARTED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "depart
 
 
 def departed() -> dict:
-    """{Discord id: roster name} of people taken off the roster (their link went with them) - the role sync still
-    takes the Trainer / Evaluator roles off them, though they aren't linked any more."""
     try:
         with open(DEPARTED_FILE, encoding="utf-8") as f:
             return {int(x["id"]): x.get("name", "") for x in json.load(f)}
@@ -1768,8 +1596,6 @@ def departed_ids() -> set:
 
 
 def drop_communication(name: str):
-    """Removes this person's row (they left the roster). Their Discord id is kept in departed.json first, so their
-    roles still come off."""
     ws, _ = ensure_links_tab()
     uid = next((i for _, i, _, n in load_links(force=True) if key(n) == key(name) and str(i).strip().isdigit()), None)
     if uid:
@@ -1784,14 +1610,11 @@ def drop_communication(name: str):
             json.dump(gone[-300:], f, indent=1)
     row = next((r for r, *_, n in load_links(force=True) if key(n) == key(name)), None)
     if row is not None:
-        # The rows below move up one - by rewriting the values, not deleting cells: column F (Status) is one array
-        # formula over the whole column and Google refuses to delete / shift cells under it (and deleting the
-        # whole row broke the Auto Push / Auto Assign boxes). F is left alone - it recalculates by itself.
         g = ws.get_all_values()
-        cols = [c for c in range(LINK_LAST_C + 1) if c != 5]   # A..E and G (not F)
+        cols = [c for c in range(LINK_LAST_C + 1) if c != 5]
         last = max([r for r in range(row, len(g)) if any(cell(g, r, c).strip() for c in cols)] + [row])
         data = []
-        for lo, hi in ((0, 4), (6, 6)):   # A..E, then G
+        for lo, hi in ((0, 4), (6, 6)):
             vals = [[cell(g, r + 1, c) for c in range(lo, hi + 1)] for r in range(row, last)] + \
                    [[""] * (hi - lo + 1)]
             data.append({"range": f"{a1(row, lo)}:{a1(last, hi)}", "values": vals})
@@ -1801,32 +1624,27 @@ def drop_communication(name: str):
 
 
 def set_link(user_id, username: str, name: str | None, by: str):
-    """Puts this Discord account next to `name` on the Communication tab (clearing any name it was on
-    before). name=None just unlinks it."""
     ws, _ = ensure_links_tab()
     rows = load_links(force=True)
     for r, i, _, _ in rows:
-        if i == str(user_id):   # (username, linked on / by and the ID cleared - the Phone stays)
+        if i == str(user_id):
             ws.batch_update([{"range": a1(r, 1), "values": [[""]]}, {"range": f"{a1(r, 3)}:{a1(r, 4)}",
                                                                   "values": [["", ""]]},
                              {"range": a1(r, LINK_ID_C), "values": [[""]]}], value_input_option="RAW")
     if name is not None:
         row = next((r for r, *_, n in rows if key(n) == key(name)), None)
-        if row is None:  # not on the tab yet (new to the roster) - add their row
+        if row is None:
             row = max([r for r, *_ in rows] + [0]) + 1
             ws.update(values=[[name]], range_name=a1(row, 0), value_input_option="RAW")
         ws.batch_update([{"range": a1(row, 1), "values": [[username]]},
                          {"range": f"{a1(row, 3)}:{a1(row, 4)}",
                           "values": [[dt.datetime.now(TZ).strftime("%m/%d/%Y"), by]]},
                          {"range": a1(row, LINK_ID_C), "values": [[str(user_id)]]}],
-                        value_input_option="RAW")  # RAW keeps the ID exact
+                        value_input_option="RAW")
     record_links(load_links(force=True))
 
 
 def record_links(rows) -> dict:
-    """Remembers every Discord account ↔ roster name link the bot has ever seen (notices.json), so a reminder
-    never @'s an account that was linked to someone else before - even after that link was removed.
-    Returns {discord id: [roster names]}."""
     d = _notices()
     hist = d.setdefault("linkhist", {})
     changed = False
@@ -1839,11 +1657,7 @@ def record_links(rows) -> dict:
     return hist
 
 
-# ------------------------------------------------------------- roster table: kept sorted
-# The Morning / Afternoon roster tables are kept in this order (then A-Z by name inside each role): special
-# positions by authority, then ropes, then certs, then prospectives by cert. Roles not listed go last.
 ROSTER_ORDER = [
-    # the Drill officers first, in the Officers table's order (Drill Reqs)
     "Drill Master", "Drill Vice Comm.", "SuperFlight Admin", "Main Guide", "Freestyle Commander", "Regulation Commander",
     "Black Rope Guard", "Drill Recruitment Officer", "Drill Commander",
     "AL Commander", "AL Vice Commander",
@@ -1856,7 +1670,6 @@ _ROSTER_RANK = {r.lower(): i for i, r in enumerate(ROSTER_ORDER)}
 
 
 def roster_sort_key(name, role) -> tuple:
-    """Role order, then the name A-Z (rope / cert tags ignored); blank rows sink to the bottom."""
     name, role = str(name or "").strip(), str(role or "").strip()
     if not name:
         return (2, 0, "", "")
@@ -1869,10 +1682,6 @@ def roster_in_order(lay: "Layout") -> bool:
 
 
 def sort_roster(sess: str) -> int:
-    """Puts this tab's roster table in ROSTER_ORDER. Whole rows move together (name, role, Skipping, Standby,
-    school house, Status...), and every color on the table comes from rules that follow the text, so nothing
-    is lost. Re-reads the block right before writing and gives up (tries again next minute) if anyone changed
-    it in between. Returns how many rows moved."""
     ws, lay = load_tab(sess)
     if not lay.roster or "name" not in lay.cols or "role" not in lay.cols:
         return 0
@@ -1890,7 +1699,7 @@ def sort_roster(sess: str) -> int:
     want = sorted(vals, key=lambda v: roster_sort_key(v[ni], v[ri]))
     if want == vals:
         return 0
-    if read() != vals:   # someone is editing the table right now - leave it for the next round
+    if read() != vals:
         return 0
     ws.update(values=want, range_name=rng, value_input_option="RAW")
     invalidate_lists()
@@ -1898,8 +1707,6 @@ def sort_roster(sess: str) -> int:
 
 
 async def roster_sort_loop():
-    """Every minute: if a roster table (Morning / Afternoon) is out of order - a role changed, someone was
-    added, a name was edited by hand - it's put back in order."""
     await asyncio.sleep(45)
     while True:
         try:
@@ -1917,14 +1724,10 @@ async def roster_sort_loop():
         await asyncio.sleep(60)
 
 
-# ------------------------------------------------------------- Trainers tab: Trainee dropdown = no trainer yet
 _trainee_dv = {"sig": None}
 
 
 def sync_trainee_dropdowns() -> bool:
-    """Trainee column dropdowns on the Trainers tab only offer roster names that don't have a trainer yet.
-    Each row also keeps its own current trainee (so filled cells aren't flagged) and never offers the row's
-    own trainer. Only writes when the lists actually changed. Returns True if it wrote."""
     ws, tt = load_trainers()
     names = sorted(roster_names(recent_all()).values(), key=lambda n: (key(n), n.lower()))
     taken = {key(p["trainee"]) for p in tt.rows if p["trainee"]}
@@ -1933,7 +1736,7 @@ def sync_trainee_dropdowns() -> bool:
     lists = []
     for r in range(1, last):
         p = by_row.get(r)
-        if p and p["off"]:   # Takes Trainees: No - no Trainee dropdown on that row
+        if p and p["off"]:
             lists.append(())
             continue
         own = key(p["trainee"]) if p and p["trainee"] else None
@@ -1943,7 +1746,7 @@ def sync_trainee_dropdowns() -> bool:
     if sig == _trainee_dv["sig"]:
         return False
     c = tt.c["trainee"]
-    reqs, j0 = [], 0   # lists[j] is sheet row j + 1 (0-based); one rule per run of rows with the same list
+    reqs, j0 = [], 0
     for j in range(1, len(lists) + 1):
         if j < len(lists) and lists[j] == lists[j0]:
             continue
@@ -1961,12 +1764,9 @@ def sync_trainee_dropdowns() -> bool:
 
 
 def clear_stale_takes() -> list:
-    """Takes Trainees marks that don't belong to anyone any more are cleared, so they can't stick to someone new:
-    on a row whose trainer was taken off the roster (by hand - the bot's own remove deletes the whole row), or a row
-    with no trainer name. Returns what it cleared (for the log)."""
     ws, tt = load_trainers()
     names = {key(n) for n in roster_names(recent_all())}
-    if len(names) < 10:   # (the roster didn't read properly - don't clear anything)
+    if len(names) < 10:
         return []
     changes = [(r, tt.c["takes"], v, "") for r, v in tt.loose_takes]
     gone = [p for p in tt.rows if p["takes"] and key(p["trainer"]) not in names]
@@ -1978,16 +1778,14 @@ def clear_stale_takes() -> list:
 
 
 def sync_trainer_names() -> list:
-    """Trainer / Trainee names on the Trainers tab follow the roster's spelling, rope tag included - a rope given
-    or changed ('McClain [BR]' -> 'McClain [Y]'), /set, a rename. Returns 'old → new' for what changed."""
     names = roster_names(recent_all())
-    if len(names) < 10:   # (the roster didn't read properly - leave it)
+    if len(names) < 10:
         return []
     ws, tt = load_trainers()
     changes, out = [], []
     for p in tt.rows:
         for k, col in (("trainer", tt.c["trainer"]), ("trainee", tt.c["trainee"])):
-            have = cell(tt.grid, p["row"], col)   # (the cell itself - a No row's trainee is hidden in p)
+            have = cell(tt.grid, p["row"], col)
             want = names.get(key(have)) if have else None
             if want and want != have:
                 tt.editable.add((p["row"], col))
@@ -1999,10 +1797,8 @@ def sync_trainer_names() -> list:
 
 
 def sync_eval_names() -> list:
-    """Names on the Ready For Eval tab - the Evaluators list and the Command / Shadow lists - follow the roster's
-    spelling, rope tag included ('McClain [BR]' -> 'McClain [Y]'). Returns 'old → new' for what changed."""
     names = roster_names(recent_all())
-    if len(names) < 10:   # (the roster didn't read properly - leave it)
+    if len(names) < 10:
         return []
     ws, et = load_evals()
     changes, out = [], []
@@ -2020,16 +1816,13 @@ def sync_eval_names() -> list:
 
 
 def no_trainees_on_top() -> list:
-    """Trainers set to Takes Trainees: No (special positions) are kept at the TOP of the Trainers tab, right under
-    the header - in the order they were already in; everyone else keeps their order below them. Whole rows move
-    (Notes, dropdowns...). Returns who moved (empty = already in order)."""
     ws, tt = load_trainers()
     rows = sorted(p["row"] for p in tt.rows)
     if not rows:
         return []
     off = [p for p in sorted(tt.rows, key=lambda p: p["row"]) if p["off"]]
-    first = rows[0]   # the table's first trainer row (row 2 normally)
-    order = list(range(first, max(rows) + 1))   # sheet row indexes as they are now, top to bottom
+    first = rows[0]
+    order = list(range(first, max(rows) + 1))
     reqs, moved = [], []
     for i, p in enumerate(off):
         cur, target = order.index(p["row"]), i
@@ -2047,7 +1840,6 @@ def no_trainees_on_top() -> list:
 
 
 async def trainee_dropdown_loop():
-    """Every minute: keeps the Trainers tab's Trainee dropdowns to people without a trainer."""
     await asyncio.sleep(50)
     while True:
         try:
@@ -2056,9 +1848,9 @@ async def trainee_dropdown_loop():
             async with write_lock:
                 cleared = await asyncio.to_thread(clear_stale_takes)
                 renamed = await asyncio.to_thread(sync_trainer_names)
-                ev_renamed = await asyncio.to_thread(sync_eval_names)   # (and the Ready For Eval tab's names)
+                ev_renamed = await asyncio.to_thread(sync_eval_names)
                 on_top = await asyncio.to_thread(no_trainees_on_top)
-                dd = await asyncio.to_thread(fix_all_slot_dropdowns)   # (the roster grew: slot dropdowns stretched)
+                dd = await asyncio.to_thread(fix_all_slot_dropdowns)
             if ev_renamed:
                 await log_change(f"✏️ {EVAL_TAB}: names updated to match the roster: " + ", ".join(ev_renamed))
             if dd:
@@ -2068,12 +1860,12 @@ async def trainee_dropdown_loop():
                 await log_change(f"✏️ {TRAINERS_TAB}: names updated to match the roster: " + ", ".join(renamed))
             if cleared:
                 await log_change(f"🧹 {TRAINERS_TAB}: Takes Trainees cleared for " + ", ".join(cleared))
-            if on_top:   # (journal only - this happens whenever someone is set to No)
+            if on_top:
                 print(f"{TRAINERS_TAB}: moved to the top (Takes Trainees: No):", ", ".join(on_top))
         except Exception as e:
             await alert("Updating the Trainee dropdowns failed", e)
             await asyncio.sleep(300)
-        try:   # right after the sheet changes (a pair added by hand...), or a minute at most
+        try:
             if _sheet_event is not None:
                 await asyncio.wait_for(_sheet_event.wait(), 60)
                 await asyncio.sleep(2)
@@ -2085,19 +1877,15 @@ async def trainee_dropdown_loop():
             _sheet_event.clear()
 
 
-_dd_checked = {}   # tab title -> the roster's last row the slot dropdowns were last checked for
+_dd_checked = {}
 _DD_RANGE = re.compile(r"^=\$?([A-Z]+)\$?(\d+):\$?([A-Z]+)\$?(\d+)$")
-DD_SPARE = 40   # the slot dropdowns reach this many rows past the roster's last name (room to grow)
+DD_SPARE = 40
 
 
 def fix_slot_dropdowns(title: str, lay: "Layout") -> int:
-    """Every flight slot / MID spot on a roster tab has a strict dropdown of the roster's names (e.g. =$M$4:$M$64).
-    When the roster grows past the end of that range, the people at the bottom can't be typed into a slot at all
-    (Retallack, Quinata, Sausman...). Stretches every such dropdown to DD_SPARE rows past the last name.
-    Only re-checked when the roster's last row changes. Returns how many cells it fixed."""
     if not lay.roster:
         return 0
-    last = max(m["row"] for m in lay.roster) + 1   # (1-based)
+    last = max(m["row"] for m in lay.roster) + 1
     if _dd_checked.get(title) == last:
         return 0
     cells = [(s["row"], s["name_col"]) for f in lay.flights for s in f["slots"]] + \
@@ -2123,7 +1911,6 @@ def fix_slot_dropdowns(title: str, lay: "Layout") -> int:
         short = bool(m) and m.group(1) == m.group(3) and int(m.group(4)) < last
         if not short and not dv.get("strict"):
             continue
-        # (not strict: a name typed with an eval tag - 'Brown [Comm Eval]' - is allowed, with a warning triangle)
         rule = {**dv, "strict": False}
         if short:
             rule["condition"] = {"type": "ONE_OF_RANGE", "values": [
@@ -2138,7 +1925,6 @@ def fix_slot_dropdowns(title: str, lay: "Layout") -> int:
 
 
 def fix_all_slot_dropdowns() -> list:
-    """fix_slot_dropdowns on Morning / Afternoon and the next day's tabs. Returns ['Morning: 112 cells', ...]."""
     out = []
     tabs = [(s, lambda s=s: load_tab(s)) for s in SESSIONS] + \
            [(ws.title, lambda t=ws.title: load_tab(t)) for ws, _ in next_tabs().values()]
@@ -2152,12 +1938,10 @@ def fix_all_slot_dropdowns() -> list:
     return out
 
 
-# ------------------------------------------------------------- roster rows: checkboxes, borders, dropdowns
-ROSTER_BELOW = 30   # how far under the last name fix_roster_rows looks for leftover row formatting
+ROSTER_BELOW = 30
 
 
 def _roster_fmt(ws, lay: "Layout", r0: int, r1: int) -> list:
-    """[(row, [cell data])] - format + validation of the roster columns, rows r0..r1-1."""
     c0, c1 = min(lay.roster_cols), max(lay.roster_cols)
     meta = book.fetch_sheet_metadata(params={
         "includeGridData": "true", "ranges": f"'{ws.title}'!{a1(r0, c0)}:{a1(r1 - 1, c1)}",
@@ -2171,10 +1955,6 @@ def _has_box(vals: list, j: int) -> bool:
 
 
 def fix_roster_rows(ws, lay: "Layout") -> tuple[int, int]:
-    """Every roster row gets the same checkboxes / borders / dropdowns as the rows above (copied from the
-    second roster row), and empty rows under the roster lose any they had left over (Role and Status keep
-    their dropdowns, like the other empty rows). Only the roster columns are touched. Returns
-    (rows fixed, rows cleared)."""
     if not lay.roster or "skip" not in lay.cols:
         return 0, 0
     c0, c1 = min(lay.roster_cols), max(lay.roster_cols) + 1
@@ -2184,7 +1964,7 @@ def fix_roster_rows(ws, lay: "Layout") -> tuple[int, int]:
     tpl = next((r for r in (lay.roster_top + 1, lay.roster_top)
                 if r < lay.next_roster_row and all(_has_box(fmt[r], j) for j in boxes)), None)
     if tpl is None:
-        return 0, 0  # no good row to copy from - leave the sheet alone
+        return 0, 0
 
     def rng(r):
         return {"sheetId": ws.id, "startRowIndex": r, "endRowIndex": r + 1, "startColumnIndex": c0, "endColumnIndex": c1}
@@ -2193,7 +1973,6 @@ def fix_roster_rows(ws, lay: "Layout") -> tuple[int, int]:
     for r, vals in rows:
         if r < lay.next_roster_row:
             if cell(lay.grid, r, lay.cols["name"]) and not all(_has_box(vals, j) for j in boxes):
-                # PASTE_FORMAT is borders / colors only - the checkboxes and dropdowns need their own paste
                 reqs += [{"copyPaste": {"source": rng(tpl), "destination": rng(r), "pasteType": p}}
                          for p in ("PASTE_FORMAT", "PASTE_DATA_VALIDATION")]
                 fixed += 1
@@ -2203,7 +1982,7 @@ def fix_roster_rows(ws, lay: "Layout") -> tuple[int, int]:
                        or v.get("userEnteredFormat", {}).get("borders") for j, v in enumerate(vals))
         if not (empty and leftover):
             continue
-        for c in lay.roster_cols:  # Role / Status keep their dropdown; everything else goes back to plain
+        for c in lay.roster_cols:
             keep_dv = c in (lay.cols.get("role"), lay.cols.get("status"))
             reqs.append({"updateCells": {
                 "range": {**rng(r), "startColumnIndex": c, "endColumnIndex": c + 1}, "rows": [{"values": [{}]}],
@@ -2215,8 +1994,6 @@ def fix_roster_rows(ws, lay: "Layout") -> tuple[int, int]:
 
 
 def fix_roster_tab(ws) -> tuple[int, int]:
-    """fix_roster_rows on a fresh read of this session tab. Never raises: it runs after a command's cells
-    are already written, and the boxes are only looks (startup fixes anything missed)."""
     try:
         return fix_roster_rows(ws, Layout(ws.title, ws.get_all_values()))
     except Exception as e:
@@ -2225,14 +2002,12 @@ def fix_roster_tab(ws) -> tuple[int, int]:
 
 
 def shift_roster_formats(ws, lay: "Layout", r: int):
-    """After remove_roster_row: the roster cells' formatting under row r moves up a row with the names
-    (so a highlighted name stays highlighted). The emptied last row is left for fix_roster_rows."""
     last = lay.next_roster_row - 1
     if r >= last:
         return
     c0, c1 = min(lay.roster_cols), max(lay.roster_cols) + 1
     src = {"sheetId": ws.id, "startRowIndex": r + 1, "endRowIndex": last + 1, "startColumnIndex": c0, "endColumnIndex": c1}
-    try:  # never fails the command: the names already moved, this is only looks
+    try:
         book.batch_update({"requests": [{"copyPaste": {"source": src, "destination": {**src, "startRowIndex": r,
                                                                                       "endRowIndex": last},
                                                        "pasteType": "PASTE_FORMAT"}}]})
@@ -2240,24 +2015,21 @@ def shift_roster_formats(ws, lay: "Layout", r: int):
         print(f"couldn't move {ws.title} roster formatting up:", e)
 
 
-# the roster box right of Status: black = C&S / trainer, green = trainee with a trainer, blank = no trainer yet
 TRAINEE_HEAD = "Trainer Status"
-OLD_TRAINEE_HEADS = ["Has Trainer"]   # renamed to TRAINEE_HEAD on the next start
+OLD_TRAINEE_HEADS = ["Has Trainer"]
 TRAINEE_NOTE = ("Filled in by color, from the Trainers tab:\n■ black = C&S (can be a trainer)\n"
                 "■ green = trainee who has a trainer\nblank = trainee with no trainer yet\n(Role Key tab has the key)")
-# the Role Key tab's table for it: (label, fill, text color, what it means)
 TRAINEE_KEY = [("C&S", "010101", "FFFFFF", "Certified on Command and Shadow, can be a trainer"),
                ("Has a trainer", "34A853", "FFFFFF", "Trainee paired with a trainer on the Trainers tab"),
                ("No trainer yet", None, "202124", "Trainee who doesn't have a trainer yet: /pair Add to give them one")]
 
 
 def trainee_box_rules(lay: "Layout", col: int) -> list:
-    """(formula, color) for the Trainer Status column, black first."""
     ws_t, tt = load_trainers()
     nc, rc, r = a1(0, lay.cols["name"])[:-1], a1(0, lay.cols["role"])[:-1], lay.roster_top + 1
-    base = f'TRIM(REGEXREPLACE(${nc}{r},"\\s*(\\(.*\\)|\\[.*\\])",""))'  # name without [tags] / (mornings only)
+    base = f'TRIM(REGEXREPLACE(${nc}{r},"\\s*(\\(.*\\)|\\[.*\\])",""))'
 
-    def on(k):  # this person is in the Trainers tab's Trainer / Trainee column (any tag spelling)
+    def on(k):
         L = a1(0, tt.c[k])[:-1]
         rng = f"INDIRECT(\"'{ws_t.title}'!{L}2:{L}400\")"
         return f'COUNTIF({rng},{base})+COUNTIF({rng},{base}&" [*")>0'
@@ -2265,21 +2037,18 @@ def trainee_box_rules(lay: "Layout", col: int) -> list:
     rk = _find_tab(ROLE_TAB)
     cs = (f'IFERROR(VLOOKUP(${rc}{r},INDIRECT("\'{rk.title}\'!A{ROLE_ROW0 + 2}:C{ROLE_ROW0 + 1 + ROLE_TABLE_ROWS}"),'
           f'3,0),"")="C&S"' if rk else f'REGEXMATCH(${rc}{r},"Rope|C ?& ?S")')
-    # 010101, not 000000: an all-zero color reads as "no color" to the Sheets API (the roster's own black does this)
     return [(f'=AND(${nc}{r}<>"",OR({cs},{on("trainer")}))', "010101"),
             (f'=AND(${nc}{r}<>"",{on("trainee")})', "34A853")]
 
 
 def ensure_trainee_box(ws, lay: "Layout") -> str | None:
-    """Adds the Trainer Status column right of Status (once, if that column is empty) and keeps its color
-    rules up to date with the Trainers tab's columns. Returns a note if it changed anything."""
     if "status" not in lay.cols or "role" not in lay.cols:
         return None
     hr = lay.header_row
     heads = [h.lower() for h in [TRAINEE_HEAD] + OLD_TRAINEE_HEADS]
     col = next((c for c in lay.roster_cols if cell(lay.grid, hr, c).lower() in heads), None)
     note = None
-    if col is not None and cell(lay.grid, hr, col) != TRAINEE_HEAD:  # an old name -> the current one
+    if col is not None and cell(lay.grid, hr, col) != TRAINEE_HEAD:
         old = cell(lay.grid, hr, col)
         ws.update(values=[[TRAINEE_HEAD]], range_name=a1(hr, col), value_input_option="RAW")
         book.batch_update({"requests": [{"repeatCell": {"range": {
@@ -2297,7 +2066,7 @@ def ensure_trainee_box(ws, lay: "Layout") -> str | None:
         book.batch_update({"requests": [
             {"copyPaste": {"source": {**body, "startRowIndex": hr, "startColumnIndex": st, "endColumnIndex": st + 1},
                            "destination": {**body, "startRowIndex": hr}, "pasteType": "PASTE_FORMAT"}},
-            {"setDataValidation": {"range": body}},   # Status's dropdown came along with the format - not wanted
+            {"setDataValidation": {"range": body}},
             {"repeatCell": {"range": {**body, "startRowIndex": hr, "endRowIndex": hr + 1},
                             "cell": {"note": TRAINEE_NOTE}, "fields": "note"}},
             {"updateDimensionProperties": {"range": {"sheetId": ws.id, "dimension": "COLUMNS", "startIndex": col,
@@ -2311,8 +2080,6 @@ def ensure_trainee_box(ws, lay: "Layout") -> str | None:
 
     def formula(rule):
         return (rule.get("booleanRule", {}).get("condition", {}).get("values") or [{}])[0].get("userEnteredValue", "")
-    # only this box's own rules (they read the Trainers tab). Copying Status's look onto the box also stretched
-    # other rules (Status colors, duplicate checks) over it - those are shrunk back, never deleted
     mine = [i for i, r in enumerate(rules) if f"'{TRAINERS_TAB}'!" in formula(r)
             and all(x.get("startColumnIndex") == col and x.get("endColumnIndex") == col + 1 for x in r["ranges"])]
     shrink = []
@@ -2326,13 +2093,13 @@ def ensure_trainee_box(ws, lay: "Layout") -> str | None:
             shrink.append({"updateConditionalFormatRule": {"sheetId": ws.id, "index": i,
                                                            "rule": {**r, "ranges": ranges}}} if ranges else
                           {"deleteConditionalFormatRule": {"sheetId": ws.id, "index": i}})
-    if shrink:  # delete requests last, from the bottom up, so the other indexes stay right
+    if shrink:
         shrink.sort(key=lambda q: ("deleteConditionalFormatRule" in q,
                                    -next(iter(q.values()))["index"]))
         book.batch_update({"requests": shrink})
         meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
         rules = next(s for s in meta["sheets"] if s["properties"]["sheetId"] == ws.id).get("conditionalFormats", [])
-        mine = [i for i, r in enumerate(rules) if f"'{TRAINERS_TAB}'!" in formula(r)  # indexes moved - read again
+        mine = [i for i, r in enumerate(rules) if f"'{TRAINERS_TAB}'!" in formula(r)
                 and all(x.get("startColumnIndex") == col and x.get("endColumnIndex") == col + 1 for x in r["ranges"])]
     def hexof(rule):
         b = rule.get("booleanRule", {}).get("format", {}).get("backgroundColor", {})
@@ -2351,25 +2118,16 @@ def ensure_trainee_box(ws, lay: "Layout") -> str | None:
     return note or f"{TRAINEE_HEAD} colors updated"
 
 
-# the sheet's own Assigned? rule: green when the roster name shows up again (in a slot) on the tab
 _ASSIGNED_RULE = re.compile(r'^=AND\((\$?[A-Z]+\$?\d+)\s*<>\s*"",\s*COUNTIF\((\$?[A-Z]+:\$?[A-Z]+),\s*\1\)\s*>\s*1\)$')
 
 
 def ensure_assigned_evals(ws, lay: "Layout") -> int:
-    """The Assigned? box's green rule (made by hand in the sheet) only matches the exact roster name, so
-    someone in an eval ('Fajardo [Comm Eval]', 'Antonio [Eval Officer]' - the eval tag replaces the rope
-    tag) showed as not assigned. Adds the eval-tagged spellings to each such rule. Only rules on the
-    Assigned? column: the slot columns' duplicate-name rules look the same and must stay exact.
-    Returns rules changed."""
     col = next((c for c in lay.roster_cols if cell(lay.grid, lay.header_row, c).lower().startswith("assigned")), None)
     if col is None:
         return 0
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
     rules = next(s for s in meta["sheets"] if s["properties"]["sheetId"] == ws.id).get("conditionalFormats", [])
     reqs = []
-    # only the name OUTSIDE the brackets counts - whatever's in [ ] is a tag (eval, rope, anything), with or
-    # without a space before it. Every rule on the Assigned? column (green / red / not-marching) has the same
-    # "are they slotted?" test: the old exact one (by hand) or the eval-tag one is swapped for this.
     old_test = re.compile(r'COUNTIF\((\$?[A-Z]+:\$?[A-Z]+),\s*(\$?[A-Z]+\$?\d+)\)'
                           r'(?:\+COUNTIF\(\1,TRIM\(REGEXREPLACE\(\2,"[^"]*",""\)\)&" \[[^\]]*\]"\))*\s*>\s*1')
 
@@ -2393,10 +2151,6 @@ def ensure_assigned_evals(ws, lay: "Layout") -> int:
 
 
 def ensure_assigned_red(ws, lay: "Layout") -> bool:
-    """A red rule in front of the Assigned? box's green one: someone who IS slotted but shouldn't be - their
-    Skipping box is ticked, or their Status isn't Good - shows red instead of green. (Sheets uses the first rule
-    that matches, so it goes first.) Built from the green rule's own 'are they slotted?' test. Returns True if
-    it added it."""
     col = next((c for c in lay.roster_cols if cell(lay.grid, lay.header_row, c).lower().startswith("assigned")), None)
     if col is None or "skip" not in lay.cols:
         return False
@@ -2422,7 +2176,7 @@ def ensure_assigned_red(ws, lay: "Layout") -> bool:
         st = f"{letter(lay.cols['status'])}{row}"
         out = f'OR({skip}=TRUE,AND({st}<>"",{st}<>"{GOOD}"))'
     if any(f"{skip}=TRUE" in formula(r) for r in on_col):
-        return False   # already there
+        return False
     red = {"ranges": g["ranges"], "booleanRule": {
         "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": formula(g)[:-1] + f",{out})"}]},
         "format": {"backgroundColor": _rgb("EA4335")}}}
@@ -2431,9 +2185,6 @@ def ensure_assigned_red(ws, lay: "Layout") -> bool:
 
 
 def ensure_assigned_out(ws, lay: "Layout") -> bool:
-    """Assigned? also goes GREEN for someone who isn't marching - Skipping ticked, or a Status that isn't Good -
-    so the white boxes are only the people still to place. Goes right after the red rule (someone slotted who
-    shouldn't be stays red). Returns True if it added it."""
     col = next((c for c in lay.roster_cols if cell(lay.grid, lay.header_row, c).lower().startswith("assigned")), None)
     if col is None or "skip" not in lay.cols:
         return False
@@ -2461,7 +2212,7 @@ def ensure_assigned_out(ws, lay: "Layout") -> bool:
         out = f'OR({skip}=TRUE,AND({st}<>"",{st}<>"{GOOD}"))'
     want = f'=AND({name}<>"",{out})'
     if any(formula(r) == want for _, r in on_col):
-        return False   # already there
+        return False
     red_at = [i for i, r in on_col if f"{skip}=TRUE" in formula(r) and "COUNTIF(" in formula(r)]
     at = (max(red_at) + 1) if red_at else 0
     rule = {"ranges": g["ranges"], "booleanRule": {
@@ -2472,7 +2223,6 @@ def ensure_assigned_out(ws, lay: "Layout") -> bool:
 
 
 def status_color_rules(ws, lay: "Layout") -> list:
-    """The Status column's two color rules: green when Good, red for anything else."""
     col, hr = lay.cols["status"], lay.header_row
     body = {"sheetId": ws.id, "startRowIndex": hr + 1, "endRowIndex": hr + 101, "startColumnIndex": col,
             "endColumnIndex": col + 1}
@@ -2488,7 +2238,6 @@ def status_color_rules(ws, lay: "Layout") -> list:
 
 
 def ensure_status_colors(ws, lay: "Layout") -> bool:
-    """Puts the Status column's green / red back if a rule covering Status is missing. True if it did."""
     if "status" not in lay.cols:
         return False
     col = lay.cols["status"]
@@ -2508,9 +2257,6 @@ def ensure_status_colors(ws, lay: "Layout") -> bool:
 
 
 def ensure_sheet_setup() -> list:
-    """One-time sheet setup, safe to run every start (it only adds what's missing):
-      - Morning / Afternoon: a 'Status' column right after 'Dolan or Thompson?' with a Good / AFI / ...
-        dropdown, green when Good and red otherwise. Status is what says who can't march."""
     notes = []
     ws_c, made = ensure_links_tab()
     if made:
@@ -2567,7 +2313,7 @@ def ensure_sheet_setup() -> list:
         bad = sum(1 for s in by_row.values() if s != GOOD)
         notes.append(f"{sess}: added a Status column ({a1(0, col)[:-1]}): {len(by_row) - bad} Good, {bad} not")
     for sess in SESSIONS:
-        try:  # looks only - a problem here mustn't stop the rest of the setup
+        try:
             note = ensure_trainee_box(*load_tab(sess))
             if note:
                 notes.append(f"{sess}: {note}")
@@ -2580,14 +2326,14 @@ def ensure_sheet_setup() -> list:
                     notes.append(f"{_dt.title}: Assigned? box matches the name outside the [brackets] only")
             if ensure_assigned_red(*load_tab(sess)):
                 notes.append(f"{sess}: Assigned? box turns red for someone slotted who's Skipping or not Good")
-            dated = next_tabs().get(sess)   # (new dated tabs are copies of this one - the ones already there too)
+            dated = next_tabs().get(sess)
             if dated and ensure_assigned_red(*load_tab(dated[0].title)):
                 notes.append(f"{dated[0].title}: Assigned? box turns red the same way")
             if ensure_assigned_out(*load_tab(sess)):
                 notes.append(f"{sess}: Assigned? box is green for anyone Skipping or not Good (not marching)")
             if dated and ensure_assigned_out(*load_tab(dated[0].title)):
                 notes.append(f"{dated[0].title}: Assigned? box green for Skipping / not Good too")
-            ws = tab(sess)  # read again: the new box is part of the roster now
+            ws = tab(sess)
             fixed, cleared = fix_roster_rows(ws, Layout(sess, ws.get_all_values()))
             if fixed or cleared:
                 notes.append(f"{sess}: roster rows, gave {fixed} the checkboxes / borders the others have"
@@ -2607,7 +2353,7 @@ def ensure_sheet_setup() -> list:
         if ensure_trainee_key():
             notes.append(f"{ROLE_TAB}: added a {TRAINEE_KEY_HEADERS[0]} table (what the roster's {TRAINEE_HEAD} "
                          "colors mean)")
-    except Exception as e:  # a key table is only looks - the rest of the setup still runs
+    except Exception as e:
         print(f"{ROLE_TAB} Trainer Status table failed:", e)
     layouts = {s: load_tab(s)[1] for s in SESSIONS}
     if ensure_comm_colors(layouts):
@@ -2636,7 +2382,7 @@ def ensure_sheet_setup() -> list:
     if not _find_tab(PRIORITY_TAB):
         notes.append(sync_priority(layouts))
     rt = _find_tab(REMOVED_TAB)
-    if rt and not rt.isSheetHidden:  # this list is for the bot - keep it out of the way
+    if rt and not rt.isSheetHidden:
         book.batch_update({"requests": [{"updateSheetProperties": {
             "properties": {"sheetId": rt.id, "hidden": True}, "fields": "hidden"}}]})
         notes.append(f"hid the {REMOVED_TAB} tab again")
@@ -2647,7 +2393,7 @@ def ensure_sheet_setup() -> list:
     takes = add_takes_column()
     if takes:
         notes.append(f"{TRAINERS_TAB}: added the Takes Trainees dropdown (No = different job, never gets a trainee)")
-    if style_trainers(layouts, force=moved or takes):  # colors must be rebuilt once the columns move
+    if style_trainers(layouts, force=moved or takes):
         notes.append(f"{TRAINERS_TAB}: styled, with dropdowns and role colors")
     if all("status" in lay.cols for lay in layouts.values()):
         ws_e, _ = load_evals()
@@ -2657,8 +2403,6 @@ def ensure_sheet_setup() -> list:
 
 
 def role_lookup_formula(layouts: dict, first: str) -> str:
-    """Sheet formula for the roster Role of the name in `first` (relative, e.g. A2), for color rules on
-    other tabs. Looks on Morning then Afternoon; ignores '(mornings only)' and name tags."""
     ncol = lambda col: a1(0, col)[:-1]
 
     def roster_range(lay):
@@ -2666,16 +2410,12 @@ def role_lookup_formula(layouts: dict, first: str) -> str:
         return f"INDIRECT(\"'{lay.session}'!{ncol(nc)}{lay.roster_top + 1}:{ncol(rc)}{lay.roster_top + 150}\")"
 
     m_rng, a_rng = roster_range(layouts["Morning"]), roster_range(layouts["Afternoon"])
-    # drop "(mornings only)" and the [tags], so an old spelling ('Holder [G]' after a new rope) still matches
     base = f'TRIM(REGEXREPLACE({first},"\\s*(\\(.*\\)|\\[.*\\])",""))'
     return (f'IFERROR(VLOOKUP({base},{m_rng},2,0),IFERROR(VLOOKUP({base}&" [*",{m_rng},2,0),'
             f'IFERROR(VLOOKUP({base},{a_rng},2,0),IFERROR(VLOOKUP({base}&" [*",{a_rng},2,0),""))))')
 
 
 def ensure_comm_colors(layouts: dict, force: bool = False) -> bool:
-    """Communication tab: the Roster Name column gets a roster-name dropdown and each name is colored
-    like its role on the roster (same lookup as Unable to March). Its own Status colors are left alone.
-    Only runs if the name colors aren't there yet (or force=True)."""
     ws, _ = ensure_links_tab()
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
     rules = next(s for s in meta["sheets"] if s["properties"]["sheetId"] == ws.id).get("conditionalFormats", [])
@@ -2706,8 +2446,6 @@ def ensure_comm_colors(layouts: dict, force: bool = False) -> bool:
 
 
 def migrate_trainers_tab() -> bool:
-    """One-time: drops the old Trainer Certs / Removed column. Anyone it marked 'Removed' goes on the
-    hidden Removed Trainers tab and their row is deleted. Returns True if it changed the tab."""
     ws = tab(TRAINERS_TAB)
     g = ws.get_all_values()
     head = [h.strip().lower() for h in (g[0] if g else [])]
@@ -2726,8 +2464,6 @@ def migrate_trainers_tab() -> bool:
 
 
 def add_takes_column() -> bool:
-    """One-time: adds the Takes Trainees dropdown (Yes / No) in column F of an existing Trainers tab, widening
-    the header color, banding and filter to it. Returns True if it added it (colors then need rebuilding)."""
     ws = tab(TRAINERS_TAB)
     head = ws.row_values(1)
     if any(h.strip().lower() == TRAINER_HEADERS[TAKES_COL].lower() for h in head):
@@ -2770,10 +2506,6 @@ def add_takes_column() -> bool:
 
 
 def style_trainers(layouts: dict, force: bool = False) -> bool:
-    """Trainers tab: styled header, banding, widths, dropdowns (roster names for Trainer / Trainee,
-    cert labels, Command/Shadow/Either), and colors - names in their roster role colors, Training For in
-    the Command / Shadow cert colors. The first time, it also fixes Trainer names
-    to their roster spelling. Only runs if the tab isn't styled yet (or force=True for the colors)."""
     ws = tab(TRAINERS_TAB)
     sid, last = ws.id, max(ws.row_count, 120)
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),bandedRanges(bandedRangeId),"
@@ -2789,10 +2521,9 @@ def style_trainers(layouts: dict, force: bool = False) -> bool:
 
     reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": i}}
             for i in reversed(range(len(me.get("conditionalFormats", []))))]
-    role = role_lookup_formula(layouts, "A2")  # A2 here also means B2 for the Trainee column
+    role = role_lookup_formula(layouts, "A2")
     tk = a1(0, TAKES_COL)[:-1]
-    black = {"backgroundColor": _rgb("010101"), "textFormat": {"foregroundColor": _rgb("010101")}}  # 000000 = no color
-    # Takes Trainees = No: Trainee through Training For blacked out (first rule, so it beats the role colors)
+    black = {"backgroundColor": _rgb("010101"), "textFormat": {"foregroundColor": _rgb("010101")}}
     rules = [([rng(1, last, 1, 4)], f'=LOWER(${tk}2)="no"', black)]
     rules += [([rng(1, last, 0, 1), rng(1, last, 1, 2)], f'={role}="{r}"', f) for r, f in colors.items()]
     for pos, cert in (("Command", "Command Cert"), ("Shadow", "Shadow Cert")):
@@ -2864,26 +2595,21 @@ def style_trainers(layouts: dict, force: bool = False) -> bool:
     return True
 
 
-# ------------------------------------------------------------- Positions tab (who /reset may slot where)
 POSITIONS_TAB = "Positions"
-# Morning flights are split by hall, so each hall has its own Guide list; the Afternoon has one for everyone
 GUIDE_LISTS = {"Morning": [f"{h} Guide" for h in HALL_NAMES], "Afternoon": ["Guide"]}
-# Guide in Training: Guide spots only after that hall's real Guide list has had its turn, never the first flight
-# (Alpha), and never as a fill-in when a Guide skips / is taken off 
 GIT = "Guide in Training"
-OLD_POSITION_SECTIONS = {s: GUIDE_LISTS[s] + GROUPS_BY_SESSION[s] for s in SESSIONS}   # (before GIT - migration)
+OLD_POSITION_SECTIONS = {s: GUIDE_LISTS[s] + GROUPS_BY_SESSION[s] for s in SESSIONS}
 POSITION_SECTIONS = {s: GUIDE_LISTS[s] + GROUPS_BY_SESSION[s] + [GIT] for s in SESSIONS}
 POSITION_COLORS = {"Guide": "3C78D8", **{f"{h} Guide": c for h, c in HALL_COLOR.items()}, "Mini Mid": "BF9000",
                    "MID": "E69138", "MEGA MID": "8E7CC3", GIT: "6D9EEB"}
 SESSION_COLORS = {"Morning": "D69E2E", "Afternoon": "1F2A44"}
-POS_FIRST = 2   # row 3: first name (row 1 = Morning / Afternoon, row 2 = Guide / Mini Mid / ...)
+POS_FIRST = 2
 POSITION_NOTE = ("Who the bot can put in an open {s} {p} spot. Highest rope picked first (Priority tab levels); "
                  "same rope = higher on the list first. Not on the Priority tab = only marches in their position. "
                  "Names use the roster dropdown.")
 
 
 def position_cols(sections: dict | None = None) -> dict:
-    """{(session, position): column}. Morning A-E, a spacer column, Afternoon G-I."""
     out, c = {}, 0
     for sess, lists in (sections or POSITION_SECTIONS).items():
         for p in lists:
@@ -2894,7 +2620,6 @@ def position_cols(sections: dict | None = None) -> dict:
 
 
 def current_positions(layouts: dict) -> dict:
-    """{(session, position): [names]} - whoever holds those spots right now (roster spelling, once each)."""
     out = {k: [] for k in position_cols()}
     for sess, lay in layouts.items():
         for f in lay.flights:
@@ -2911,17 +2636,10 @@ def lay_name(lay: Layout, n: str) -> str:
     return lay.by_key[key(n)]["name"]
 
 
-POS_ROWS = 200   # the lists' boxes always go down to this row
+POS_ROWS = 200
 
 
 def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = False) -> bool:
-    """The Positions tab: a Morning section (Guide / Mini Mid / MID) and an Afternoon section (Guide /
-    MEGA MID) with the names /reset may put there. Made once, filled with whoever holds those spots right now;
-    names get the roster dropdown and their role colors (force=True redoes the colors). The first version
-    (one shared column per position) is turned into this one, keeping any names people added.
-    repair=True: the boxes' look is put back too (alignment, borders down to row POS_ROWS, dropdowns, colors) -
-    'Delete cell, shift up' by hand pulls an unformatted cell into the bottom of a list and moves the bottom border
-    up; the names themselves are never touched. Returns True if it changed anything."""
     ws = _tabs.get(POSITIONS_TAB) or _find_tab(POSITIONS_TAB)
     lists = None
     if ws:
@@ -2932,8 +2650,7 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
             g = ws.get_all_values()
             repair = True
         if any(cell(g, 1, c) != p for (_, p), c in position_cols().items()):
-            # an older layout (one shared section, or separate MEGA and MID) -> rebuild it, keeping the names
-            old = {}  # (session or None, header) -> names
+            old = {}
             if cell(g, 0, 0).lower() == "guide":
                 for c in range(len(g[0])):
                     old[(None, cell(g, 0, c))] = [cell(g, r, c) for r in range(1, len(g)) if cell(g, r, c)]
@@ -2949,10 +2666,10 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
                 for s in ([sess] if sess else SESSIONS):
                     p = renamed.get(head, head)
                     if p == "MID" and "MID" not in POSITION_SECTIONS.get(s, []):
-                        p = "MEGA MID"   # Afternoon's "MID" was the second half of MEGA MID
+                        p = "MEGA MID"
                     if (s, p) in lists:
                         lists[(s, p)] += [lay_name(layouts[s], n) for n in names if key(n) in layouts[s].by_key]
-                    elif p == "Guide":   # one Morning Guide list -> one per hall, by each person's school house
+                    elif p == "Guide":
                         for n in names:
                             m = layouts[s].by_key.get(key(n))
                             if not m:
@@ -2987,7 +2704,6 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),conditionalFormats)"})
     old = next(s for s in meta["sheets"] if s["properties"]["sheetId"] == sid).get("conditionalFormats", [])
     role = role_lookup_formula(layouts, f"A{POS_FIRST + 1}")
-    # color rules made with an older lookup (e.g. one that broke on a name's old rope tag) are redone
     current = old and all(role in (r.get("booleanRule", {}).get("condition", {}).get("values") or [{}])[0]
                           .get("userEnteredValue", "") for r in old)
     if not (made or force or repair or not current):
@@ -3013,11 +2729,11 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
     for (sess, _), c in cols.items():
         lo, hi = sections.get(sess, (c, c))
         sections[sess] = (min(lo, c), max(hi, c) + 1)
-    for c0, c1 in sections.values():  # dropdown in the name columns only (not the spacer)
+    for c0, c1 in sections.values():
         reqs.append({"setDataValidation": {"range": rng(POS_FIRST, POS_ROWS, c0, c1), "rule": {
             "condition": {"type": "ONE_OF_RANGE", "values": [{"userEnteredValue": source}]},
             "strict": False, "showCustomUi": True}}})
-    if made or repair:   # the boxes: names centered, borders all the way down (a stray line from a shift goes)
+    if made or repair:
         reqs.append({"repeatCell": {"range": body, "cell": {"userEnteredFormat": {
             "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE"}},
             "fields": "userEnteredFormat(horizontalAlignment,verticalAlignment)"}})
@@ -3057,7 +2773,7 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
                                    **{s: {"style": "SOLID_MEDIUM", "color": color}
                                       for s in ("top", "bottom", "left", "right")}}},
             ]
-            if c1 < n:  # the spacer column after this section
+            if c1 < n:
                 reqs.append({"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS",
                                                                      "startIndex": c1, "endIndex": c1 + 1},
                                                            "properties": {"pixelSize": 28}, "fields": "pixelSize"}})
@@ -3072,19 +2788,17 @@ def ensure_positions_tab(layouts: dict, force: bool = False, repair: bool = Fals
 
 
 def add_git_columns(ws, g):
-    """The Positions tab from before Guide in Training: a Guide in Training column is inserted at the end of
-    the Morning and the Afternoon sections - names move with their columns, nothing is deleted."""
     sid = ws.id
     old, new = position_cols(OLD_POSITION_SECTIONS), position_cols()
     width_old = max(old.values()) + 1
 
     def rng(r0, r1, c0, c1):
         return {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0, "endColumnIndex": c1}
-    m_end = max(c for (s_, _), c in old.items() if s_ == "Morning") + 1          # first column after Morning's lists
+    m_end = max(c for (s_, _), c in old.items() if s_ == "Morning") + 1
     reqs = [{"unmergeCells": {"range": rng(0, 1, 0, max(ws.col_count, width_old))}},
             {"insertDimension": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": m_end,
                                            "endIndex": m_end + 1}, "inheritFromBefore": True}}]
-    a_end = max(c for (s_, _), c in old.items() if s_ == "Afternoon") + 2        # (shifted by the first insert)
+    a_end = max(c for (s_, _), c in old.items() if s_ == "Afternoon") + 2
     if ws.col_count + 1 > a_end:
         reqs.append({"insertDimension": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": a_end,
                                                    "endIndex": a_end + 1}, "inheritFromBefore": True}})
@@ -3114,13 +2828,11 @@ def add_git_columns(ws, g):
                                           "verticalAlignment": "MIDDLE", "textFormat": {**white, "fontSize": 11}}}]}],
                 "fields": "userEnteredValue,note,userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)"}},
         ]
-    # (the names under a new column are blank - inserted columns copy formatting, not values)
     book.batch_update({"requests": reqs})
     print(f"{POSITIONS_TAB}: added the {GIT} columns")
 
 
 class PositionsTab:
-    """The Positions tab for /addposition and /removeposition: only the name cells under each list."""
 
     def __init__(self, grid):
         self.grid = grid
@@ -3132,7 +2844,6 @@ class PositionsTab:
         return [cell(self.grid, r, c) for r in range(POS_FIRST, len(self.grid)) if cell(self.grid, r, c)]
 
     def set_list(self, sess: str, pos: str, new: list) -> list:
-        """Changes that make this list exactly `new`, top down with no gaps."""
         c = self.c[(sess, pos)]
         last = max([r for r in range(POS_FIRST, len(self.grid)) if cell(self.grid, r, c)] + [POS_FIRST - 1])
         rows = range(POS_FIRST, max(last + 1, POS_FIRST + len(new)))
@@ -3149,8 +2860,6 @@ def load_positions_tab():
 
 
 def load_positions() -> dict:
-    """{'Morning': {'Guide': [names in list order], 'Mini Mid': [...], 'MID': [...]}, 'Afternoon': {...}}
-    from the Positions tab."""
     ws = _tabs.get(POSITIONS_TAB) or _find_tab(POSITIONS_TAB)
     if not ws:
         return {}
@@ -3163,9 +2872,8 @@ def load_positions() -> dict:
     return out
 
 
-# ------------------------------------------------------------- Priority tab: who marches up front
 PRIORITY_TAB = "Priority"
-PRIORITY_LEVELS = [  # level, default priority (lower = closer to the front), who's in it
+PRIORITY_LEVELS = [
     ("Red Rope", 1, "Red rope"), ("Yellow Rope", 2, "Yellow rope"), ("Green Rope", 3, "Green rope"),
     ("Black Rope", 2, "Black rope (same level as Yellow)"), ("C&S", 4, "Command + Shadow certs, no rope"),
     ("C or S", 5, "Only one cert (Command or Shadow)"), ("No cert", 6, "No cert yet")]
@@ -3173,17 +2881,16 @@ LEVEL_COLORS = {"Red Rope": ("CC0000", "FFFFFF"), "Yellow Rope": ("F1C232", "000
                 "Green Rope": ("38761D", "FFFFFF"), "Black Rope": ("000000", "FFFFFF"), "C&S": ("3C78D8", "FFFFFF"),
                 "C or S": ("CFE2F3", "1F2A44"), "No cert": ("EFEFEF", "6B6F76")}
 HALL_COLORS = {**HALL_COLOR, "Everyone": "674EA7"}
-PRI_SECTIONS = {h: 4 + 5 * i for i, h in enumerate(HALL_NAMES + ["Everyone"])}   # first column (#) of each list: E, J, O
+PRI_SECTIONS = {h: 4 + 5 * i for i, h in enumerate(HALL_NAMES + ["Everyone"])}
 PRI_TITLES = {**{h: f"Morning · {h}" for h in HALL_NAMES}, "Everyone": "Afternoon · Everyone"}
-ALL = "Everyone"   # the list for sessions with no hall split (Afternoon): everyone together, by rope
-PRI_HEAD = 4                                  # row 5: column headers
-PRI_FIRST = 5                                 # row 6: first name / first level
+ALL = "Everyone"
+PRI_HEAD = 4
+PRI_FIRST = 5
 PRI_ROWS = 300
 ROPE_BY_TAG = {"R": "Red", "Y": "Yellow", "G": "Green", "BR": "Black", "B": "Black", "BK": "Black", "BLK": "Black"}
 
 
 def rope_of(role: str, name: str) -> str | None:
-    """'Red' / 'Yellow' / 'Green' / 'Black' from the Role ('Red Rope') or a name tag ('[R]'), else None."""
     r = role_orig(role or "").strip().lower()
     for rope in ROPES:
         if r == f"{rope} rope".lower():
@@ -3196,23 +2903,18 @@ def rope_of(role: str, name: str) -> str | None:
 
 
 def can_mid(m: dict | None) -> bool:
-    """Only ropes (Green / Yellow / Red / Black - role or name tag) and officers (a leadership role: Drill Master,
-    Drill / AL Commander, Drill Vice Comm., Superflight Admin... - any role that isn't a Prospective / Cert / Rope
-    role) march in a MID / Mini Mid / MEGA MID box."""
     if not m:
         return False
     role = role_orig(m.get("role") or "").strip()
     return bool(rope_of(role, m.get("name", ""))) or bool(role and role not in ROPE_REPLACES) \
-        or key(untag(m.get("name") or "-")) in retired_keys()   # (a retired officer still marches MID)
+        or key(untag(m.get("name") or "-")) in retired_keys()
 
 
 def is_officer_m(m: dict | None) -> bool:
-    """An officer: a leadership role (not a Prospective / Cert / Rope role)."""
     role = role_orig((m or {}).get("role") or "").strip()
     return bool(role) and role not in ROPE_REPLACES
 
 
-# Retired officers: their officer position was cleared with "Retire" - they can still march in a MID box
 RETIRE_CHOICES = ["Retire (can still march MID)", "No, just remove the position"]
 RETIRED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "retired_officers.json")
 _retired = {"mtime": None, "keys": frozenset()}
@@ -3237,7 +2939,6 @@ def retired_keys() -> frozenset:
 
 
 def set_retired(name: str, retired: bool, was=()) -> None:
-    """Marks someone a retired officer (or not any more)."""
     d = retired_officers()
     k = key(untag(name))
     if retired:
@@ -3260,9 +2961,6 @@ def level_of(role: str, name: str) -> str:
 
 
 def priority_people(layouts: dict, tt: TrainerTab) -> dict:
-    """key -> {name, hall, level, trainees, under}. A paired trainee is 'under' their trainer: they march
-    together, so the pair goes by the trainer's level and spot on the list - in the trainee's school house
-    (where the pair marches), even if the trainer is from the other hall."""
     people = {}
     for sess in SESSIONS:
         lay = layouts.get(sess)
@@ -3279,12 +2977,11 @@ def priority_people(layouts: dict, tt: TrainerTab) -> dict:
             T["trainees"].append(E["name"])
             E["under"] = key(r["trainer"])
             if E["hall"] and len(T["trainees"]) == 1:
-                T["hall"] = E["hall"]   # the pair marches in the trainee's school house
+                T["hall"] = E["hall"]
     return people
 
 
 def read_priority(g) -> tuple[dict, dict]:
-    """({level: priority number}, {hall: [names in list order]}) from the Priority tab grid."""
     levels = {lv: n for lv, n, _ in PRIORITY_LEVELS}
     for r in range(PRI_FIRST, len(g)):
         lv = cell(g, r, 0)
@@ -3294,28 +2991,23 @@ def read_priority(g) -> tuple[dict, dict]:
             levels[lv] = int(float(cell(g, r, 1)))
         except ValueError:
             pass
-    # each list found by its title, so a hall added / removed (columns move) keeps everyone's order
     at = {cell(g, PRI_HEAD - 1, c): c for c in range(len(g[PRI_HEAD - 1]))} if len(g) >= PRI_HEAD else {}
     lists = {h: [cell(g, r, at[t] + 1) for r in range(PRI_FIRST, len(g)) if cell(g, r, at[t] + 1)]
              for h, t in PRI_TITLES.items() if t in at}
     return levels, lists
 
 
-PRI_SESSION = {**{h: "Morning" for h in HALL_NAMES}, ALL: "Afternoon"}   # which session each list is for
+PRI_SESSION = {**{h: "Morning" for h in HALL_NAMES}, ALL: "Afternoon"}
 
 
 def priority_order(people: dict, levels: dict, lists: dict, positions=None) -> dict:
-    """{list: [people]} - Dolan, Thompson, and Everyone (both halls together): by level priority, then where
-    they already are on that list (so hand-made order inside a level stays), then name.
-    Someone on that session's Positions tab who isn't on its Priority list(s) stays off: they only march in
-    their position (Guide / MID...). Everyone else missing is added."""
     out = {}
     for h in PRI_SECTIONS:
         sess = PRI_SESSION[h]
         was = {key(n): i for i, n in enumerate(lists.get(h, []))}
         on_sess = {key(n) for hh, names in lists.items() if PRI_SESSION[hh] == sess for n in names}
         pos_only = {key(n) for names in (positions or {}).get(sess, {}).values() for n in names} - on_sess \
-            if any(lists.values()) else set()   # (a brand-new tab starts with everyone)
+            if any(lists.values()) else set()
         out[h] = sorted((p for k, p in people.items() if (h == ALL or p["hall"] == h) and not p["under"]
                          and k not in pos_only),
                         key=lambda p: (levels.get(p["level"], 99), was.get(key(p["name"]), 10 ** 6), p["name"].lower()))
@@ -3323,10 +3015,6 @@ def priority_order(people: dict, levels: dict, lists: dict, positions=None) -> d
 
 
 def priority_rank(layouts: dict, tt: TrainerTab, positions=None) -> dict:
-    """{session: (name -> sort key, keys on that session's Priority list)} for /autoassign. Sort key (lower =
-    more to the front): (level priority, place on the list). Sessions split by hall (Morning) use the Dolan /
-    Thompson lists, the rest (Afternoon) the Everyone list. A paired trainee gets their trainer's (and counts
-    as listed if their trainer is). Reads the Priority tab once."""
     ws = _tabs.get(PRIORITY_TAB) or _find_tab(PRIORITY_TAB)
     if ws:
         _tabs[PRIORITY_TAB] = ws
@@ -3338,9 +3026,8 @@ def priority_rank(layouts: dict, tt: TrainerTab, positions=None) -> dict:
     def ranks_for(names):
         ranks = {key(p["name"]): (levels.get(p["level"], 99), i) for h in names for i, p in enumerate(order[h])}
         for k, p in people.items():
-            if k not in ranks and not p["under"]:   # no school house: by level only
+            if k not in ranks and not p["under"]:
                 ranks[k] = (levels.get(p["level"], 99), 10 ** 6)
-        # a trainee's OWN rank (their own level, after everyone listed) - before they borrow their trainer's
         solo = dict(ranks)
         for k, p in people.items():
             if p["under"]:
@@ -3349,8 +3036,6 @@ def priority_rank(layouts: dict, tt: TrainerTab, positions=None) -> dict:
         listed = {key(p["name"]) for h in names for p in order[h]}
         listed |= {k for k, p in people.items() if p["under"] in listed}
         rank = lambda name: ranks.get(key(name), worst)
-        # a trainee only borrows their trainer's rank while marching WITH them: on their own (a single, a Guide,
-        # a MID box) they go by their own - e.g. a Yellow Rope's trainee never goes ahead of a Black Rope Guide
         rank.solo = lambda name: solo.get(key(name), worst)
         rank.own = lambda name: (rank.solo(name)[0],)
         return rank, listed
@@ -3360,8 +3045,6 @@ def priority_rank(layouts: dict, tt: TrainerTab, positions=None) -> dict:
 
 
 def style_priority(ws, layouts: dict, full: bool):
-    """Colors for the Priority tab: level colors and roster role colors on the names (always redone), plus
-    the whole look the first time (full=True)."""
     sid, n = ws.id, max(PRI_SECTIONS.values()) + 4
 
     def rng(r0, r1, c0, c1):
@@ -3381,7 +3064,7 @@ def style_priority(ws, layouts: dict, full: bool):
         "format": {"backgroundColor": _rgb(bg), "textFormat": {"bold": True, "foregroundColor": _rgb(fg)}}}}
         for lv, (bg, fg) in LEVEL_COLORS.items()]
     colors = roster_role_colors()
-    for c in [c + d for c in PRI_SECTIONS.values() for d in (1, 3)]:   # names and trainees: their role colors
+    for c in [c + d for c in PRI_SECTIONS.values() for d in (1, 3)]:
         role = role_lookup_formula(layouts, a1(PRI_FIRST, c))
         rules += [{"ranges": [rng(PRI_FIRST, PRI_ROWS, c, c + 1)], "booleanRule": {
             "condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": f'={role}="{r}"'}]},
@@ -3464,7 +3147,6 @@ def style_priority(ws, layouts: dict, full: bool):
 
 
 def write_priority(ws, g, order: dict) -> int:
-    """Writes each hall's list (#, name, rope / cert, trainees) over the old one. Returns how many rows changed."""
     old_len = max([len(v) for v in read_priority(g)[1].values()] + [0])
     depth = max([len(v) for v in order.values()] + [old_len, 1])
     width = max(PRI_SECTIONS.values()) + 4 - min(PRI_SECTIONS.values())
@@ -3482,14 +3164,11 @@ def write_priority(ws, g, order: dict) -> int:
 
 
 def sync_priority(layouts: dict, full_style: bool = False, restyle: bool = True) -> str:
-    """Makes the Priority tab if it's missing (or rebuilds an older layout, keeping its levels and order), then
-    re-sorts every list by level (keeping the order people set inside a level), adds new people, drops anyone
-    who left, and redoes its colors."""
     ws = _tabs.get(PRIORITY_TAB) or _find_tab(PRIORITY_TAB)
     g = ws.get_all_values() if ws else []
     levels, lists = read_priority(g)
     if ws and any(cell(g, PRI_HEAD - 1, c) != PRI_TITLES[h] for h, c in PRI_SECTIONS.items()):
-        book.del_worksheet(ws)   # older layout (no Afternoon list) - rebuilt below with the same levels / order
+        book.del_worksheet(ws)
         _tabs.pop(PRIORITY_TAB, None)
         ws = None
     made = not ws
@@ -3523,10 +3202,9 @@ def sync_priority(layouts: dict, full_style: bool = False, restyle: bool = True)
     return f"{PRIORITY_TAB}: re-sorted ({sizes}" + (f", {changed} rows moved)" if changed else ", already in order)")
 
 
-# ------------------------------------------------------------- push notifications (DMs)
-PUSH_TIMES = {"Morning": (6, 50), "Afternoon": (15, 35)}   # Mon-Fri, if the box is ticked
+PUSH_TIMES = {"Morning": (6, 50), "Afternoon": (15, 35)}
 PUSH_HEAD = "Auto Push"
-PUSH_C = 9   # the Auto Push box starts in column J of the Communication tab
+PUSH_C = 9
 
 
 def push_time_text(sess: str) -> str:
@@ -3535,8 +3213,6 @@ def push_time_text(sess: str) -> str:
 
 
 def ensure_push_settings(ws) -> bool:
-    """The Auto Push box on the Communication tab: one checkbox per session and when it last went out.
-    If it's already there, only fixes the time labels (when PUSH_TIMES changes)."""
     have = ws.get(f"{a1(0, PUSH_C)}:{a1(len(PUSH_TIMES), PUSH_C)}")
     if have and have[0] and str(have[0][0]).strip() == PUSH_HEAD:
         labels = [[f"{s} · {push_time_text(s)}"] for s in PUSH_TIMES]
@@ -3588,7 +3264,7 @@ def ensure_push_settings(ws) -> bool:
 
 
 AUTO_HEAD = "Auto Assign"
-AUTO_ROW = len(PUSH_TIMES) + 3   # one empty row under the Auto Push box (J6 on the sheet)
+AUTO_ROW = len(PUSH_TIMES) + 3
 
 
 AUTO_NOTE = ("Ticked: every minute, open Command / Shadow row pairs get trainer / trainee pairs. Evals are only "
@@ -3596,11 +3272,10 @@ AUTO_NOTE = ("Ticked: every minute, open Command / Shadow row pairs get trainer 
              "/autoassign on Morning and Afternoon right now (no preview - /undo can't put it back).")
 
 
-# Discord roles the bot keeps in step: one per session (who's marching), plus Trainer (on the Trainers tab)
 MARCH_ROLES = {"Morning": "Marching Morning", "Afternoon": "Marching Afternoon", "Trainer": "Trainer",
                "Evaluator": os.getenv("EVALUATOR_ROLE", "Evaluator").strip()}
 ROLES_HEAD = "Marching Roles"
-ROLES_ROW = AUTO_ROW + 4   # one empty row under the Auto Assign box
+ROLES_ROW = AUTO_ROW + 4
 ROLES_LABEL = "Update every minute"
 ROLES_NOTE = ("Ticked: every minute, everyone linked with /iam who has a spot on that roster (flight, eval, MID box) "
               "gets the @Marching Morning / @Marching Afternoon role, and anyone who doesn't loses it. Unticked: "
@@ -3609,19 +3284,15 @@ ROLES_NOTE = ("Ticked: every minute, everyone linked with /iam who has a spot on
 
 
 def ensure_auto_assign_box(ws) -> bool:
-    """The Auto Assign checkbox on the Communication tab, under Auto Push. Ticked = every minute the bot
-    fills open row pairs with trainer / trainee pairs. /autoassign works either way. Starts ticked."""
     return ensure_toggle_box(ws, AUTO_ROW, AUTO_HEAD, AUTO_LABEL, AUTO_NOTE)
 
 
 def ensure_roles_box(ws) -> bool:
-    """The Marching Roles checkbox under Auto Assign. Ticked = the Marching Morning / Afternoon roles follow
-    the rosters every minute. Starts ticked."""
     return ensure_toggle_box(ws, ROLES_ROW, ROLES_HEAD, ROLES_LABEL, ROLES_NOTE)
 
 
 ROLL_HEAD = "Roster Rollover"
-ROLL_ROW = ROLES_ROW + 4   # one empty row under the Marching Roles box
+ROLL_ROW = ROLES_ROW + 4
 ROLL_LABEL = "Mon-Fri at 7:30 PM"
 ROLL_NOTE = ("Ticked: at 7:30 PM (Mon-Fri, Central) the next day's rosters (e.g. 'Morning 11/13/2026') move onto "
              "Morning / Afternoon and new blank ones are made for the following day. Unticked: no rollover - the "
@@ -3629,12 +3300,11 @@ ROLL_NOTE = ("Ticked: at 7:30 PM (Mon-Fri, Central) the next day's rosters (e.g.
 
 
 def ensure_roll_box(ws) -> bool:
-    """The Roster Rollover checkbox under Marching Roles (no Run once box). Starts ticked."""
     return ensure_toggle_box(ws, ROLL_ROW, ROLL_HEAD, ROLL_LABEL, ROLL_NOTE, run=False)
 
 
-HEAL_HEAD = "Roster Self-Repair"   # the complete off switch for the self-repair (heal_pass)
-HEAL_ROW = ROLL_ROW + 4   # one empty row under the Roster Rollover box
+HEAL_HEAD = "Roster Self-Repair"
+HEAL_ROW = ROLL_ROW + 4
 HEAL_LABEL = "Fix roster mistakes"
 HEAL_NOTE = ("Ticked: a roster that's been auto-assigned / posted fixes its own mistakes (someone in two places, an "
              "open spot, a trainee alone). It waits 10 min after anyone edits that tab, only fills empty spots on a "
@@ -3643,15 +3313,13 @@ HEAL_NOTE = ("Ticked: a roster that's been auto-assigned / posted fixes its own 
 
 
 def ensure_heal_box(ws) -> bool:
-    """The Roster Self-Repair checkbox under Roster Rollover (no Run once box). Starts ticked."""
     return ensure_toggle_box(ws, HEAL_ROW, HEAL_HEAD, HEAL_LABEL, HEAL_NOTE, run=False)
 
 
-RUN_HEAD = "Run once"   # third column of the Auto Assign / Marching Roles boxes: tick = run it right now
+RUN_HEAD = "Run once"
 
 
 def add_run_box(ws, r: int):
-    """The 'Run once' checkbox in the box at row r (header in its top row, unticked box under it)."""
     ws.update(values=[[RUN_HEAD], [False]], range_name=a1(r, PUSH_C + 2), value_input_option="RAW")
     sid, c = ws.id, PUSH_C + 2
     rng = {"sheetId": sid, "startRowIndex": r + 1, "endRowIndex": r + 2, "startColumnIndex": c, "endColumnIndex": c + 1}
@@ -3665,9 +3333,6 @@ def add_run_box(ws, r: int):
 
 
 def ensure_toggle_box(ws, r: int, head: str, label: str, note: str, run: bool = True) -> bool:
-    """A box on the Communication tab at row r: header, an On? checkbox (starts ticked) and a Run once
-    checkbox (run=False: none), then an explanation. If the box is there, only its label / explanation text
-    is brought up to date (and the Run once box added if it's missing)."""
     have = ws.get(f"{a1(r, PUSH_C)}:{a1(r + 2, PUSH_C + 2)}")
     if have and have[0] and str(have[0][0]).strip() == head:
         if len(have) < 3 or not have[2] or str(have[2][0]).strip() != note:
@@ -3715,15 +3380,12 @@ def ensure_toggle_box(ws, r: int, head: str, label: str, note: str, run: bool = 
 
 
 def ensure_jodies_box(ws, lay) -> str:
-    """A 'Jodies' box on a roster tab: a header and a big merged cell under it to type the jodies into,
-    in the first free spot one column right of the flights. /push and the auto push add the text to
-    every DM. Returns where it was put ("" if the tab already has one)."""
     if lay.jodies()[0]:
         return ""
     c, size = max(lay.block_cols) + 2, JODIES_ROWS + 1
     taken = {(s["row"], s["col"]) for grp in lay.groups for s in grp["slots"]}
 
-    def free(r):   # the box plus an empty row above and below it
+    def free(r):
         return all(not cell(lay.grid, rr, cc) and (rr, cc) not in taken
                    for rr in range(r - 1, r + size + 1) for cc in (c, c + 1))
     r = next((r for r in range(max(lay.header_row, 1), len(lay.grid) + 1) if free(r)), len(lay.grid) + 1)
@@ -3758,20 +3420,17 @@ AUTO_LABEL = "Every minute (when ticked)"
 
 
 def repair_comm_boxes(ws) -> bool:
-    """If the Auto Push / Auto Assign boxes on the Communication tab got shifted or broken (rows deleted,
-    cells moved), wipe that corner and build both again, keeping every checkbox and 'Last auto push' that
-    can still be found. Returns True if it rebuilt them."""
     last_row = ROLES_ROW + 3
     g = ws.get(f"{a1(0, PUSH_C)}:{a1(max(last_row, HEAL_ROW + 1) + 2, PUSH_C + 2)}")
     v = lambda r, c: str(g[r][c]).strip() if r < len(g) and c < len(g[r]) else ""
     is_box = lambda r: v(r, 1).upper() in ("TRUE", "FALSE")
     roles_ok = (v(ROLES_ROW, 0) == ROLES_HEAD and v(ROLES_ROW + 1, 0) == ROLES_LABEL and is_box(ROLES_ROW + 1)) \
-        or not any(v(r, 0) for r in range(ROLES_ROW, last_row + 3))   # (not made yet is fine too)
+        or not any(v(r, 0) for r in range(ROLES_ROW, last_row + 3))
     ok = (v(0, 0) == PUSH_HEAD and v(AUTO_ROW, 0) == AUTO_HEAD and v(AUTO_ROW + 1, 0) == AUTO_LABEL
           and is_box(AUTO_ROW + 1) and v(len(PUSH_TIMES) + 1, 0).startswith("Mon") and roles_ok
           and all(v(i + 1, 0).startswith(f"{s} ·") and is_box(i + 1) for i, s in enumerate(PUSH_TIMES)))
     if ok or not any(v(r, 0) for r in range(len(g))):
-        return False   # fine, or never made (the ensure_* functions build it)
+        return False
     push = {s: next(((v(r, 1).upper() == "TRUE", v(r, 2)) for r in range(len(g))
                      if v(r, 0).startswith(f"{s} ·") and is_box(r)), (False, "")) for s in PUSH_TIMES}
     auto = next((v(r, 1).upper() == "TRUE" for r in range(len(g)) if v(r, 0) == AUTO_LABEL and is_box(r)), True)
@@ -3808,8 +3467,6 @@ _box_cache = {"t": 0.0, "v": None}
 
 
 def comm_boxes(max_age: float = 55) -> dict:
-    """The Auto Assign / Marching Roles checkboxes (On? and Run once) in ONE read, shared by every background
-    loop (the Run once loop re-reads it every ~20 s, the others reuse that) - keeps Google from rate-limiting."""
     if _box_cache["v"] is None or time.time() - _box_cache["t"] > max_age:
         ws, _ = ensure_links_tab()
         g = ws.get(f"{a1(AUTO_ROW + 1, PUSH_C + 1)}:{a1(HEAL_ROW + 1, PUSH_C + 2)}")
@@ -3818,9 +3475,8 @@ def comm_boxes(max_age: float = 55) -> dict:
         r, rr, hr = ROLES_ROW - AUTO_ROW, ROLL_ROW - AUTO_ROW, HEAL_ROW - AUTO_ROW
         _box_cache.update(t=time.time(), v={"auto": v(0, 0), "run_auto": v(0, 1), "roles": v(r, 0),
                                             "run_roles": v(r, 1),
-                                            # (no box there yet = on: the rollover is never stopped by accident)
                                             "roll": raw(rr, 0).upper() != "FALSE",
-                                            "heal": raw(hr, 0).upper() == "TRUE"})   # (no box yet = off)
+                                            "heal": raw(hr, 0).upper() == "TRUE"})
     return _box_cache["v"]
 
 
@@ -3844,15 +3500,12 @@ _all_cache = {"t": 0.0, "data": None}
 
 
 def recent_all(max_age: float = 55):
-    """Both roster tabs, shared by the read-only background jobs (role sync, name cache): one read a minute
-    instead of one per job. Never use it for something that writes - that reads fresh with load_all."""
     if _all_cache["data"] is None or time.time() - _all_cache["t"] > max_age:
         _all_cache.update(data=load_all(), t=time.time())
     return _all_cache["data"]
 
 
 def read_push_settings() -> dict:
-    """{session: (box ticked?, last auto push text, sheet row)} from the Auto Push box."""
     ws, _ = ensure_links_tab()
     rows = ws.get(f"{a1(1, PUSH_C)}:{a1(len(PUSH_TIMES), PUSH_C + 2)}")
     out = {}
@@ -3867,7 +3520,6 @@ def mark_pushed(row: int, text: str):
     ws.update(values=[[text]], range_name=a1(row, PUSH_C + 2), value_input_option="RAW")
 
 
-# ------------------------------------------------------------- Role Key tab
 ROLE_TAB = "Role Key"
 ROLE_HEADERS = ["Role", "Color", "Counts As", "Name Tag", "Trainer?", "What it means"]
 TAG_HEADERS = ["Name Tag", "Counts As", "What it means"]
@@ -3875,18 +3527,18 @@ STATUS_HEADERS = ["Status", "What it means"]
 STATUS_MEANINGS = {GOOD: "Marching normally", "AFI": "Away for instruction", "Waiver": "On a waiver",
                    "Paperwork": "Waiting on paperwork", "Misc.": "Out for another reason",
                    "Graduating": "Graduating", "Bracer Brief": "At Bracer Brief", "CQ": "On CQ", "SIA": "SIA"}
-ROLE_ROW0 = 3            # row 4: the table headers (rows 1-2 are the title and instructions)
-ROLE_TABLE_ROWS = 60     # room for this many roles / tags
+ROLE_ROW0 = 3
+ROLE_TABLE_ROWS = 60
 
 
-LEGACY_TABS = {"drill": "Drill Reqs", "al": "AL Reqs"}   # new tab name -> what it used to be called
-_LIVE = {"on": False}   # set when the real bot starts - only it renames tabs (a test import never does)
+LEGACY_TABS = {"drill": "Drill Reqs", "al": "AL Reqs"}
+_LIVE = {"on": False}
 
 
 def _find_tab(name: str):
     ws = next((w for w in book.worksheets() if w.title.strip().lower() == name.lower()), None)
     old = LEGACY_TABS.get(name.strip().lower())
-    if ws is None and old and _LIVE["on"]:   # the tab still has its old name: renamed (everything on it kept)
+    if ws is None and old and _LIVE["on"]:
         ws = next((w for w in book.worksheets() if w.title.strip().lower() == old.lower()), None)
         if ws is not None:
             ws.update_title(name)
@@ -3895,7 +3547,6 @@ def _find_tab(name: str):
 
 
 def read_role_key():
-    """{'roles': [(role, counts, tag, meaning)], 'tags': [(tag, counts, meaning)]} or None if no tab."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     if not ws:
         return None
@@ -3913,7 +3564,6 @@ def read_role_key():
 
 
 def roster_role_colors() -> dict:
-    """{role: format} from the Morning tab's own role color rules (like =N4="Black Rope")."""
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(title),conditionalFormats)"})
     out = {}
     for cf in next(s for s in meta["sheets"] if s["properties"]["title"] == "Morning").get("conditionalFormats", []):
@@ -3926,15 +3576,13 @@ def roster_role_colors() -> dict:
 
 
 def build_role_key() -> bool:
-    """Creates the Role Key tab (once): roles with their roster colors, what they count as, name tags,
-    and statuses. Returns True if it made it."""
     if _find_tab(ROLE_TAB):
         return False
     colors = roster_role_colors()
     ws = book.add_worksheet(title=ROLE_TAB, rows=ROLE_ROW0 + ROLE_TABLE_ROWS + 5, cols=14)
     _tabs[ROLE_TAB] = ws
     sid, top, n = ws.id, ROLE_ROW0, len(DEFAULT_ROLES)
-    first = top + 2  # sheet row number of the first role
+    first = top + 2
     rows = [["Role Key"], [
         "How to change roles:  add or edit a row in the Roles table.  Color = fill + text color of the Color cell "
         "(that's exactly how the role looks on the roster).  Counts As = which certs it gives (C&S roles can be "
@@ -3991,7 +3639,6 @@ def build_role_key() -> bool:
         {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "ROWS", "startIndex": top,
                                                  "endIndex": end}, "properties": {"pixelSize": 26}, "fields": "pixelSize"}},
         fmt(rng(top + 1, end, 0, 13), "verticalAlignment", verticalAlignment="MIDDLE"),
-        # Counts As dropdowns (roles and tags)
         {"setDataValidation": {"range": rng(top + 1, end, 2, 3), "rule": {"condition": {"type": "ONE_OF_LIST",
             "values": [{"userEnteredValue": c} for c in COUNTS]}, "strict": True, "showCustomUi": True}}},
         {"setDataValidation": {"range": rng(top + 1, end, 8, 9), "rule": {"condition": {"type": "ONE_OF_LIST",
@@ -4007,11 +3654,9 @@ def build_role_key() -> bool:
             textFormat={"foregroundColor": _rgb("5F6368")}),
         fmt(rng(top + 1, end, 12, 13), "wrapStrategy,textFormat", wrapStrategy="WRAP",
             textFormat={"foregroundColor": _rgb("5F6368")}),
-        # Trainer? column: green when Yes
         {"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [rng(top + 1, end, 4, 5)], "booleanRule": {
             "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": "✔ Yes"}]},
             "format": {"textFormat": {"bold": True, "foregroundColor": _rgb("188038")}}}}}},
-        # statuses: Good green, the rest red (same as the roster's Status column)
         {"addConditionalFormatRule": {"index": 1, "rule": {"ranges": [rng(top + 1, end, 11, 12)], "booleanRule": {
             "condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": GOOD}]},
             "format": {"backgroundColor": _rgb("34A853"), "textFormat": {"foregroundColor": _rgb(white)}}}}}},
@@ -4021,7 +3666,7 @@ def build_role_key() -> bool:
         width(0, 170), width(1, 160), width(2, 95), width(3, 85), width(4, 80), width(5, 320), width(6, 24),
         width(7, 110), width(8, 95), width(9, 340), width(10, 24), width(11, 110), width(12, 200),
     ]
-    for c0, c1, strong, light in tables:  # each table: colored header, light banding, outline
+    for c0, c1, strong, light in tables:
         reqs += [fmt(rng(top, top + 1, c0, c1), "backgroundColor,textFormat,horizontalAlignment,verticalAlignment",
                      **{**hdr, "backgroundColor": _rgb(strong)}),
                  {"addBanding": {"bandedRange": {"range": rng(top, end, c0, c1), "rowProperties": {
@@ -4029,7 +3674,6 @@ def build_role_key() -> bool:
                  {"updateBorders": {"range": rng(top, end, c0, c1),
                                     **{s: {"style": "SOLID_MEDIUM", "color": _rgb(strong)}
                                        for s in ("top", "bottom", "left", "right")}}}]
-    # the Color column shows each role exactly as the roster does
     for i, (role, *_rest) in enumerate(DEFAULT_ROLES):
         f = colors.get(role, {})
         cf = {"horizontalAlignment": "CENTER", "textFormat": {"bold": True, **({"foregroundColor": f["textFormat"]["foregroundColor"]}
@@ -4043,12 +3687,10 @@ def build_role_key() -> bool:
 
 
 TRAINEE_KEY_HEADERS = ["Trainer Status", "What it means"]
-TRAINEE_KEY_C = 14   # column O: one empty column right of the Status table (L-M)
+TRAINEE_KEY_C = 14
 
 
 def ensure_trainee_key() -> bool:
-    """Adds a Trainer Status table to the Role Key tab (once): what the roster's Trainer Status colors mean.
-    Returns True if it added it."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     if not ws:
         return False
@@ -4075,7 +3717,6 @@ def ensure_trainee_key() -> bool:
                                               "fields": "pixelSize"}}
     strong, end = "434343", top + 1 + len(TRAINEE_KEY)
     reqs = [
-        # the title and instructions banners reach over the new table too
         {"unmergeCells": {"range": rng(0, 2, 0, c1)}},
         {"mergeCells": {"range": rng(0, 1, 0, c1), "mergeType": "MERGE_ALL"}},
         {"mergeCells": {"range": rng(1, 2, 0, c1), "mergeType": "MERGE_ALL"}},
@@ -4091,7 +3732,7 @@ def ensure_trainee_key() -> bool:
                            **{s: {"style": "SOLID_MEDIUM", "color": _rgb(strong)} for s in ("top", "bottom", "left", "right")}}},
         width(c0 - 1, 24), width(c0, 130), width(c0 + 1, 330),
     ]
-    for i, (_, fill, text, _) in enumerate(TRAINEE_KEY):  # each label looks like its box on the roster
+    for i, (_, fill, text, _) in enumerate(TRAINEE_KEY):
         f = {"horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE",
              "textFormat": {"bold": True, "foregroundColor": _rgb(text)}}
         if fill:
@@ -4103,8 +3744,6 @@ def ensure_trainee_key() -> bool:
 
 
 def recolor_role_column(sid: int, lay: Layout, want: dict):
-    """Colors the roster's Role cells by role (='$N4="Black Rope"' ...). The old Role dropdown did this
-    with colored chips; the Role Key dropdown can't, so these rules do it. Replaces any it made before."""
     rc = lay.cols.get("role")
     if rc is None:
         return
@@ -4116,7 +3755,6 @@ def recolor_role_column(sid: int, lay: Layout, want: dict):
             if (r.get("booleanRule", {}).get("condition", {}).get("values") or [{}])[0]
             .get("userEnteredValue", "").startswith(f"=${col}{top + 1}=")
             and all(x.get("startColumnIndex") == rc and x.get("endColumnIndex") == rc + 1 for x in r["ranges"])]
-    # (only the Role column's own rules - the name column's color rules use the same formula)
     body = {"sheetId": sid, "startRowIndex": top, "endRowIndex": top + COLOR_ROWS, "startColumnIndex": rc,
             "endColumnIndex": rc + 1}
     reqs = [{"deleteConditionalFormatRule": {"sheetId": sid, "index": i}} for i in sorted(mine, reverse=True)]
@@ -4128,9 +3766,6 @@ def recolor_role_column(sid: int, lay: Layout, want: dict):
 
 
 def sync_roles() -> list:
-    """Pushes the Role Key tab out to the sheet: the roster's Role dropdowns read the Role Key list,
-    and each role's color (the Color cell's fill + text color) replaces / adds that role's color rule on
-    Morning and Afternoon, then Unable to March is recolored to match. Returns notes."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     if not ws:
         return ["No Role Key tab."]
@@ -4151,19 +3786,15 @@ def sync_roles() -> list:
             new["textFormat"] = {"foregroundColor": f["textFormat"]["foregroundColor"]}
         want[role] = new
     all_meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId,title),conditionalFormats)"})
-    # Morning / Afternoon AND the next day's tabs ('Morning 11/20/2026') - those become Morning / Afternoon at the
-    # rollover, so they carry the same colors (otherwise the rollover would bring old colors back)
     targets = [(s, s) for s in SESSIONS] + [(s, w.title) for s, (w, _d) in next_tabs().items()]
     for sess, title in targets:
         _, lay = load_tab(sess) if title == sess else load_tab(title)
         sh = next((s for s in all_meta["sheets"] if s["properties"]["title"] == title), None)
         if sh is None:
             continue
-        sess = title   # (for the notes below)
+        sess = title
         sid, rules, reqs = sh["properties"]["sheetId"], sh.get("conditionalFormats", []), []
-        # role color rules come in families (the Role column, the name cells next to it...): same ranges, same
-        # formula with a different role. A new role is added to every family.
-        families, have = {}, set()   # (formula with the role blanked, ranges) -> (template rule, formula, role, roles)
+        families, have = {}, set()
         for i, rule in enumerate(rules):
             br = rule.get("booleanRule", {})
             v = (br.get("condition", {}).get("values") or [{}])[0].get("userEnteredValue", "")
@@ -4176,7 +3807,7 @@ def sync_roles() -> list:
             fam[3].add(role)
             if role in want:
                 have.add(role)
-                old = br.get("format", {})  # color rules only allow these bits
+                old = br.get("format", {})
                 f = {k: old[k] for k in ("backgroundColor",) if k in old}
                 f["textFormat"] = {k: x for k, x in old.get("textFormat", {}).items()
                                    if k in ("bold", "italic", "strikethrough", "foregroundColor")}
@@ -4184,13 +3815,13 @@ def sync_roles() -> list:
                 if "textFormat" in want[role]:
                     f["textFormat"]["foregroundColor"] = want[role]["textFormat"]["foregroundColor"]
                 if not f["textFormat"]:
-                    del f["textFormat"]  # an empty one is rejected
+                    del f["textFormat"]
                 reqs.append({"updateConditionalFormatRule": {"sheetId": sid, "index": i, "rule": {
                     "ranges": rule["ranges"], "booleanRule": {"condition": br["condition"], "format": f}}}})
         added, n_new = [], 0
         for t_rule, t_formula, t_role, roles in families.values():
             if len(roles) < 3:
-                continue   # a one-off rule, not a set of role colors
+                continue
             for role, f in want.items():
                 if role not in roles and f:
                     reqs.append({"addConditionalFormatRule": {"index": len(rules) + n_new, "rule": {
@@ -4200,7 +3831,7 @@ def sync_roles() -> list:
                     if role not in added:
                         added.append(role)
         rc = lay.cols.get("role")
-        if rc is not None:  # Role dropdown = the Role Key list (add a role there, it's in the dropdown)
+        if rc is not None:
             reqs.append({"setDataValidation": {"range": {"sheetId": sid, "startRowIndex": lay.roster_top,
                                                          "endRowIndex": lay.roster_top + 100, "startColumnIndex": rc,
                                                          "endColumnIndex": rc + 1}, "rule": {
@@ -4219,22 +3850,15 @@ def sync_roles() -> list:
         notes.append(f"{TRAINERS_TAB}: recolored")
     if ensure_positions_tab(layouts, force=True):
         notes.append(f"{POSITIONS_TAB}: recolored")
-    _role_key["roles"] = None  # re-read certs on next use (ropes / certs may have just changed)
+    _role_key["roles"] = None
     notes.append(sync_priority(layouts))
     return notes
 
 
-# ---- the Role Key, watched: change anything on it and it's followed everywhere (every minute)
-#   a Color (fill / text)  -> the roster's role colors on Morning / Afternoon and the next-day tabs (sync_roles)
-#   a Role's name          -> every roster Role cell with the old name gets the new one (all four tabs), the Role
-#                             dropdowns, and the bot's own lists (roster order, officer roles, ropes...) - remembered
-#   a Name Tag             -> every name with the old tag gets the new one (roster, slots, MID), the tags table too
-#   a new Role row         -> in the dropdowns and colors right away
 ROLE_SNAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "role_key_snapshot.json")
 
 
 def role_key_state() -> dict | None:
-    """{row: {role, tag, fmt}} for the Role Key's role table (fmt = the Color cell's fill + text color)."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     rk = read_role_key()
     if not ws or not rk:
@@ -4257,11 +3881,10 @@ def _swap(seq, old, new):
 
 
 def apply_role_renames():
-    """The bot's own role lists use the Role Key's current names (from role_renames.json)."""
     global ROSTER_ORDER, DRILL_OFFICER_ROLES, AL_OFFICER_ROLES, TRAINEE_ROLES, SET_LEVELS, NEW_ROLE, BR_ADMIN, DRO, \
         _ROSTER_RANK
     for orig, now in _renames["roles"].items():
-        for old in (orig,):   # (case doesn't matter - _swap ignores it)
+        for old in (orig,):
             ROSTER_ORDER = _swap(ROSTER_ORDER, old, now)
             DRILL_OFFICER_ROLES = _swap(DRILL_OFFICER_ROLES, old, now)
             AL_OFFICER_ROLES = _swap(AL_OFFICER_ROLES, old, now)
@@ -4286,9 +3909,8 @@ def apply_role_renames():
                 BR_ADMIN = now
             if DRO.lower() == old.lower():
                 DRO = now
-    # the roster sort reads this lookup, not ROSTER_ORDER itself: rebuild it so a renamed role keeps its place
     _ROSTER_RANK = {r.lower(): i for i, r in enumerate(ROSTER_ORDER)}
-    for orig, now in _renames["tags"].items():   # ('BR' -> '[BRP]')
+    for orig, now in _renames["tags"].items():
         bare = now.strip("[] ")
         for rope, t in list(ROPES.items()):
             if t.upper() == orig.upper():
@@ -4305,7 +3927,6 @@ def _save_renames():
 
 
 def rename_role_everywhere(old: str, new: str) -> list:
-    """Every roster Role cell 'old' -> 'new' (today's tabs and the next-day tabs)."""
     n = 0
     for sess, (ws, lay) in all_roster_tabs().items():
         ch = [(m["row"], lay.cols["role"], m["role"], new) for m in lay.roster
@@ -4317,9 +3938,6 @@ def rename_role_everywhere(old: str, new: str) -> list:
 
 
 def retag_everywhere(old: str, new: str) -> list:
-    """Every name with the tag 'old' gets 'new' instead ('[BR]' -> '[BRP]'; new '' = the tag comes off) - roster
-    names and the Guide / Command / Shadow / MID slots showing them (eval-tagged slots keep their eval tag). The
-    Role Key's tags table follows too."""
     o, nw = old.strip("[] "), new.strip("[] ")
     if not o:
         return []
@@ -4351,7 +3969,6 @@ def retag_everywhere(old: str, new: str) -> list:
 
 
 def watch_role_key() -> list:
-    """Compares the Role Key with how it looked last time and follows any change (see above). Returns notes."""
     cur = role_key_state()
     if not cur:
         return []
@@ -4365,7 +3982,7 @@ def watch_role_key() -> list:
             with _save_open(ROLE_SNAP_FILE, "w", encoding="utf-8") as f:
                 json.dump(cur, f, indent=1)
         return []
-    if len(cur) < len(snap) // 2:   # (half the table gone at once - a bad read or a big paste; just remember it)
+    if len(cur) < len(snap) // 2:
         with _save_open(ROLE_SNAP_FILE, "w", encoding="utf-8") as f:
             json.dump(cur, f, indent=1)
         return []
@@ -4378,7 +3995,7 @@ def watch_role_key() -> list:
             orig = role_orig(s_["role"]).lower()
             _renames["roles"][orig] = c["role"]
             if c["role"].lower() == orig:
-                _renames["roles"].pop(orig, None)   # (renamed back to the bot's own name)
+                _renames["roles"].pop(orig, None)
             notes += rename_role_everywhere(s_["role"], c["role"])
         if s_["tag"] != c["tag"] and s_["tag"].strip("[] "):
             orig = tag_orig(s_["tag"].strip("[] ")).upper()
@@ -4391,7 +4008,7 @@ def watch_role_key() -> list:
     apply_role_renames()
     _role_key["t"] = 0
     try:
-        notes += [n for n in sync_roles() if n]   # (colors + dropdowns everywhere)
+        notes += [n for n in sync_roles() if n]
     except Exception as e:
         notes.append(f"⚠️ Role Key → roster colors / dropdowns failed: {e}")
     if not notes:
@@ -4401,17 +4018,11 @@ def watch_role_key() -> list:
     return notes
 
 
-# ---- the role colors, guarded: copying / pasting cells on the sheet drags the color rules' ranges around (
-# Morning's name-color rule was cut into 9 pieces with holes, some of it leaked over the Mini Mid box, and it
-# stopped at row 72). Every 5 minutes each roster tab's role color rules are checked against the Role Key and
-# rebuilt clean if they don't match: every roster name colored by its Role, every Role cell colored, all the way
-# down the roster (+ room to grow). Other color rules (Status, duplicates, Trainer Status...) aren't touched.
 ROLE_RULE_RE = re.compile(r'^=\$?([A-Z]+)\$?(\d+)="(.+)"$')
-COLOR_ROWS = 150   # rows covered below the roster's top
+COLOR_ROWS = 150
 
 
 def role_color_formats() -> dict:
-    """{role: format} from the Role Key's Color cells (fill + text color)."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     rk = read_role_key()
     if not ws or not rk:
@@ -4443,10 +4054,9 @@ def _norm_fmt(f: dict) -> str:
 
 
 def guard_role_colors(force: bool = False) -> list:
-    """Rebuilds a roster tab's role color rules when they've drifted (see above). Returns notes."""
     want = role_color_formats()
     if len(want) < 5:
-        return []   # (the Role Key didn't read properly - change nothing)
+        return []
     roles = {r.lower() for r in want}
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId,title),conditionalFormats)"})
     notes = []
@@ -4460,7 +4070,7 @@ def guard_role_colors(force: bool = False) -> list:
         sid, rules = ws.id, sh.get("conditionalFormats", [])
         top = lay.roster_top
         col = a1(0, rc)[:-1]
-        need = []   # (ranges, formula, format)
+        need = []
         for role, f in want.items():
             formula = f'=${col}{top + 1}="{role}"'
             for c in (nc, rc):
@@ -4491,7 +4101,6 @@ def guard_role_colors(force: bool = False) -> list:
 
 
 def ensure_status_dropdowns() -> list:
-    """Every roster tab's Status column offers the whole Status list (a new Status - SIA - shows up there)."""
     notes = []
     for label, (ws, lay) in all_roster_tabs().items():
         sc = lay.cols.get("status")
@@ -4508,7 +4117,7 @@ def ensure_status_dropdowns() -> list:
 
 async def role_key_loop():
     await asyncio.sleep(70)
-    try:   # (once a start: the Status dropdowns carry the whole Status list)
+    try:
         async with write_lock:
             print("Status dropdowns:", await asyncio.to_thread(ensure_status_dropdowns))
     except Exception as e:
@@ -4516,7 +4125,7 @@ async def role_key_loop():
     n = 0
     while True:
         try:
-            if n % 5 == 0:   # every 5 minutes: the role colors, rebuilt clean if they drifted
+            if n % 5 == 0:
                 async with write_lock:
                     fixed = await asyncio.to_thread(guard_role_colors)
                 if fixed:
@@ -4524,7 +4133,7 @@ async def role_key_loop():
         except Exception as e:
             print("role color guard:", repr(e))
         n += 1
-        try:   # every minute: eval rows set to 'Comm Eval' / 'Eval Officer' by hand -> Command / Shadow + the tag
+        try:
             def _evfix():
                 out = []
                 for _, (ws_, lay_) in all_roster_tabs().items():
@@ -4549,10 +4158,7 @@ async def role_key_loop():
         await asyncio.sleep(60)
 
 
-
 def set_status(data, n: str, status: str, sessions=None, only_if=None) -> list:
-    """Sets n's Status cell on each session tab (all by default). only_if: only change cells whose
-    current status is in this set. Returns the tabs changed."""
     done = []
     for sess, (ws, lay) in data.items():
         m = lay.by_key.get(key(n))
@@ -4572,11 +4178,10 @@ def load_trainers():
     return ws, tt
 
 
-_removed = {"t": 0.0, "rows": []}   # (sheet row, name) on the Removed Trainers tab, cached 5 minutes
+_removed = {"t": 0.0, "rows": []}
 
 
 def removed_tab():
-    """Hidden tab listing everyone /removetrainer took off the Trainers tab."""
     ws = _tabs.get(REMOVED_TAB) or _find_tab(REMOVED_TAB)
     if not ws:
         ws = book.add_worksheet(title=REMOVED_TAB, rows=200, cols=3)
@@ -4605,14 +4210,10 @@ def add_removed(name: str, by: str):
     load_removed(force=True)
 
 
-# Removed Trainers rows are kept this long, then forgotten at the nightly rollover - except anyone still on a
-# roster (forgetting them would put them straight back on the Trainers tab). Set to 0 to keep them forever.
 REMOVED_KEEP_DAYS = 30
 
 
 def prune_removed() -> list:
-    """Drops Removed Trainers rows older than REMOVED_KEEP_DAYS whose person isn't on a roster any more.
-    Returns the names dropped. (A row with no readable date is left alone.)"""
     if REMOVED_KEEP_DAYS <= 0:
         return []
     ws = removed_tab()
@@ -4643,7 +4244,6 @@ def drop_removed(name: str):
 
 
 def delete_trainer_row(ws, row: int, trainer: str):
-    """Deletes a trainer's whole row - after checking it's still theirs (rows move when others are deleted)."""
     now = ws.acell(a1(row, 0)).value or ""
     if key(now) != key(trainer):
         raise SheetChanged(f"Row {row + 1} on {TRAINERS_TAB} is '{now}' now, not {trainer}. Run the command again.")
@@ -4653,12 +4253,11 @@ def delete_trainer_row(ws, row: int, trainer: str):
 
 
 def add_missing_trainers(data, ws, tt, certs) -> list:
-    """Adds every C&S person (rope holders included) who isn't on the Trainers tab yet. Returns their names."""
     todo = [n for n in cs_names(data, certs) if not tt.trainer_row(n) and not tt.removed_row(n)]
     changes, loose = [], dict(tt.loose_takes)
     for i, n in enumerate(todo):
         changes.append((tt.next_row + i, tt.c["trainer"], "", n))
-        if tt.next_row + i in loose:   # a Takes Trainees mark left on that row belonged to someone else
+        if tt.next_row + i in loose:
             changes.append((tt.next_row + i, tt.c["takes"], loose[tt.next_row + i], ""))
     if changes:
         safe_write(ws, tt, changes)
@@ -4666,10 +4265,6 @@ def add_missing_trainers(data, ws, tt, certs) -> list:
 
 
 def sync_trainer_certs(ws, tt, certs: Certs, only: str | None = None) -> list:
-    """Keeps the Trainers tab in step with the roster (certs changed with /addcert, /set or by hand):
-    Trainee Certs = the trainee's certs now; once they have one cert, Training For = the one they still
-    need; a trainee who's C&S now is unpaired (they can train others). only = just this trainee.
-    Returns notes."""
     changes, notes = [], []
     both = {"Command", "Shadow"}
     for p in tt.rows:
@@ -4684,7 +4279,7 @@ def sync_trainer_certs(ws, tt, certs: Certs, only: str | None = None) -> list:
         if p["ecerts"] != cert_label(has):
             row.append((p["row"], tt.c["ecerts"], p["ecerts"], cert_label(has)))
         need = (both - has).pop() if len(has) == 1 else None
-        if not has and (p["for"] or "Either") == "Either":   # no cert yet: training starts on Shadow
+        if not has and (p["for"] or "Either") == "Either":
             need = "Shadow"
         if need and p["for"] != need:
             row.append((p["row"], tt.c["for"], p["for"], need))
@@ -4698,26 +4293,21 @@ def sync_trainer_certs(ws, tt, certs: Certs, only: str | None = None) -> list:
 
 
 def sync_trainers() -> tuple:
-    """Startup / /sync: adds missing C&S trainers and brings Trainee Certs / Training For up to date.
-    Returns (names added, notes)."""
     data = load_all()
     ws, tt = load_trainers()
     certs = Certs([l for _, l in data.values()])
     notes = sync_trainer_certs(ws, tt, certs)
     if notes:
-        ws, tt = load_trainers()   # rows changed - re-read before adding below them
+        ws, tt = load_trainers()
     return add_missing_trainers(data, ws, tt, certs), notes
 
 
-# Who marched: each marching day at MARCH_LOG_AT the people slotted on Morning / Afternoon (flights and MID
-# boxes) are saved, so auto-assign can put the trainees who've marched least lately into the training spots first.
 MARCH_LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "march_log.json")
 MARCH_LOG_AT = dt.time(17, 0)
-FAIR_DAYS = 10   # marching days looked back on
+FAIR_DAYS = 10
 
 
 def march_log() -> dict:
-    """{ISO day: {session: [name keys slotted]}}."""
     try:
         with open(MARCH_LOG_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -4726,7 +4316,6 @@ def march_log() -> dict:
 
 
 def record_marches(now=None) -> bool:
-    """Once a marching day, from MARCH_LOG_AT until the rollover: saves who's slotted today. True if it saved."""
     now = now or dt.datetime.now(TZ)
     today = now.date()
     if not is_march_day(today) or roster_day(now) != today or now.time() < MARCH_LOG_AT:
@@ -4737,7 +4326,7 @@ def record_marches(now=None) -> bool:
     day = {}
     for sess, (_, lay) in load_all().items():
         if session_off(today, sess):
-            continue   # (no SuperFlight that session: nobody marched)
+            continue
         day[sess] = sorted({key(untag(s["name"])) for f in lay.flights for s in f["slots"] if s["name"]}
                            | {key(g["name"]) for grp in lay.groups for g in grp["slots"] if g["name"]})
     log[today.isoformat()] = day
@@ -4748,7 +4337,6 @@ def record_marches(now=None) -> bool:
 
 
 def march_counts(sess: str) -> dict:
-    """{name key: times slotted on this session in the last FAIR_DAYS saved marching days}."""
     log = march_log()
     out = collections.Counter()
     for d in sorted(log)[-FAIR_DAYS:]:
@@ -4756,8 +4344,6 @@ def march_counts(sess: str) -> dict:
     return dict(out)
 
 
-# Ranking for filling a slot. Lower = picked first. "extra" = not slotted, not on standby, Status Good,
-# not skipping - anyone like that can be picked, standby just goes first.
 TRAINING_SLOT = {("standby", "cross"): 0, ("extra", "cross"): 1, ("standby", "none"): 2, ("extra", "none"): 3,
                  ("standby", "cert"): 4, ("extra", "cert"): 5}
 CERTIFIED_SLOT = {("standby", "cert"): 0, ("extra", "cert"): 1, ("standby", "cross"): 2,
@@ -4777,14 +4363,9 @@ def why_text(src: str, status: str, pos: str, certs: Certs, name: str) -> str:
 
 
 def find_replacements(lay: Layout, block, slot, blocked, exclude, certs: Certs, guides=(), prio=None, fair=None):
-    """Who can fill this slot, best first: anyone not skipping / away / unable / already assigned.
-    Their own school house first; people from the other hall come after everyone from this one
-    (they'd march to this hall). prio (/autoassign: the Priority tab) ranks people with the same cert fit
-    ahead of standby-first. fair ({name key: times marched lately}): in a training row, the trainees who've
-    marched least go first (so nobody's left out day after day)."""
     table = GUIDE_SLOT if slot["pos"] == "Guide" else (TRAINING_SLOT if slot["training"] else CERTIFIED_SLOT)
     taken = lay.assigned_keys() | exclude
-    boxed = {key(nm) for lab, nm, _, _ in lay.side if RESERVE_RE.search(lab)}   # STANDBY / FILL IN box = standby
+    boxed = {key(nm) for lab, nm, _, _ in lay.side if RESERVE_RE.search(lab)}
     out = []
     for m in lay.roster:
         k = key(m["name"])
@@ -4794,13 +4375,13 @@ def find_replacements(lay: Layout, block, slot, blocked, exclude, certs: Certs, 
         src = "standby" if m["standby"] or k in boxed else "extra"
         status = certs.status(m["name"], slot["pos"])
         if status == "none" and starts_shadow(certs, m["name"], slot["pos"]):
-            continue   # (no cert yet: they start training on Shadow)
-        if slot["pos"] == "Guide" and k in guides:  # on the Positions tab's Guide list
+            continue
+        if slot["pos"] == "Guide" and k in guides:
             status = "cert"
         rank = table.get((src, status))
         if rank is None:
             continue
-        order = (rank // 2, prio(m["name"]), rank % 2) if prio else rank   # tables go in standby / extra twos
+        order = (rank // 2, prio(m["name"]), rank % 2) if prio else rank
         if fair is not None and slot["training"]:
             order = (rank // 2, fair.get(k, 0) if status != "cert" else 0, order)
         out.append((other_hall, order, 0 if m["house"] else 1, m["name"].lower(), m, status))
@@ -4812,10 +4393,6 @@ def find_replacements(lay: Layout, block, slot, blocked, exclude, certs: Certs, 
 
 
 def pair_needs(f, s, certs: Certs, gone=()) -> str | None:
-    """Who this Command / Shadow slot can take, from the other row of its pair: 'cert' if nobody certified is
-    there yet (never two trainees together), 'training' if someone certified already is (they get someone
-    uncertified to train - or march alone, never a second certified person). None = no row pair (Guide...).
-    gone = cells being emptied right now."""
     if s["pos"] not in OTHER:
         return None
     mates = [x for x in f["slots"] if x is not s and x["pos"] == s["pos"]]
@@ -4827,7 +4404,6 @@ def pair_needs(f, s, certs: Certs, gone=()) -> str | None:
 
 
 def pair_picks(picks: list, need: str | None) -> list:
-    """find_replacements picks that fit pair_needs."""
     if need == "cert":
         return [p for p in picks if p[1] == "cert"]
     if need == "training":
@@ -4835,13 +4411,10 @@ def pair_picks(picks: list, need: str | None) -> list:
     return picks
 
 
-# ------------------------------------------------------------ sheet access
-_fmt_cache = {}  # session -> (time, {(row, col): (background hex, boxed)})
+_fmt_cache = {}
 
 
 def tab_format(session: str, rows: int) -> dict:
-    """Cell backgrounds/borders, needed to find the MID / Mini Mid / MEGA spots (an empty spot looks like
-    any empty cell otherwise). Costs a read, so it's cached for 10 minutes."""
     hit = _fmt_cache.get(session)
     if hit and time.time() - hit[0] < 600:
         return hit[1]
@@ -4868,9 +4441,6 @@ class SheetChanged(Exception):
     pass
 
 
-# ------------------------------------------------------------- /undo
-# Every cell safe_write changes during one command (or one button press) is one undo step for the
-# person who ran it. Kept in memory: the last 10 per person, gone when the bot restarts.
 _undo = contextvars.ContextVar("undo_batch", default=None)
 _history: dict[int, collections.deque] = {}
 
@@ -4880,7 +4450,6 @@ def start_batch(user_id: int, what: str):
 
 
 def via() -> str:
-    """' (via the Skip panel, Thursday)' - which button / command this change came from, for the log line."""
     b = _undo.get()
     return f" (via {b['what']})" if b and b.get("what") else ""
 
@@ -4892,7 +4461,6 @@ def _remember(b):
 
 
 def undo_note(text: str):
-    """Something the current command did that /undo can't put back (a deleted row...)."""
     b = _undo.get()
     if b is not None:
         b["notes"].append(text)
@@ -4900,16 +4468,14 @@ def undo_note(text: str):
 
 
 def cell_text(vr) -> str:
-    """One cell from batch_get, as text ('TRUE' / 'FALSE' for checkboxes)."""
     now = str(vr[0][0]).strip() if vr and vr[0] else ""
     return now.upper() if now.upper() in ("TRUE", "FALSE") else now
 
 
-_priority_dirty = {"on": False}   # a write changed a rope / cert / name / hall / pair -> re-sort the Priority tab
+_priority_dirty = {"on": False}
 
 
 def ranks_touched(ws, lay, cells) -> bool:
-    """Do these cells feed the Priority tab? A roster Name / Role / school house cell, or the Trainers tab."""
     if ws.title == TRAINERS_TAB:
         return True
     if not isinstance(lay, Layout):
@@ -4919,8 +4485,6 @@ def ranks_touched(ws, lay, cells) -> bool:
 
 
 def safe_write(ws, lay: Layout, changes):
-    """changes: list of (row, col, expected_old, new). Only touches allowed cells,
-    re-checks each cell right before writing, and skips cells already correct."""
     for r, c, _, _ in changes:
         if (r, c) not in lay.editable:
             raise PermissionError(f"Bot tried to edit {a1(r, c)}, which it isn't allowed to touch.")
@@ -4938,7 +4502,7 @@ def safe_write(ws, lay: Layout, changes):
         undo.append((ws, a1(r, c), now, as_text(new)))
     if todo:
         ws.batch_update(todo, value_input_option="RAW")
-        invalidate_lists()   # name suggestions / forms / the shared background read re-read the lists
+        invalidate_lists()
         if ranks_touched(ws, lay, [(r, c) for (r, c, _, new) in changes]):
             _priority_dirty["on"] = True
         b = _undo.get()
@@ -4948,11 +4512,9 @@ def safe_write(ws, lay: Layout, changes):
 
 
 def date_line(lay: Layout) -> str:
-    """'📅 Mon 10/12 · Morning' if the tab has a date, else '📅 Morning'."""
     return f"📅 {lay.sheet_date} · {lay.session}" if lay.sheet_date else f"📅 {lay.session}"
 
 
-# ------------------------------------------------------------- name cache
 _cache = {"t": 0.0, "names": [], "flights": {}}
 
 
@@ -4961,15 +4523,12 @@ def has_halls(lay: Layout) -> bool:
 
 
 def in_hall(lay: Layout, f, hall: str) -> bool:
-    """Tabs with no hall split (Afternoon) accept either hall."""
     return not has_halls(lay) or f["hall"].lower() == hall.lower()
 
 
 async def refresh_cache():
-    """The roster names / layouts for suggestions and forms. Old (or just changed - see invalidate_lists):
-    refreshed in the background, so a suggestion never waits on Google; only the very first use waits."""
     async def fetch():
-        data = await asyncio.to_thread(recent_all, 60)   # shares the role sync's read
+        data = await asyncio.to_thread(recent_all, 60)
         _cache["names"] = sorted(roster_names(data).values(), key=str.lower)
         _cache["flights"] = {s: lay for s, (_, lay) in data.items()}
         _cache["t"] = time.time()
@@ -4990,7 +4549,6 @@ async def name_autocomplete(_: discord.Interaction, current: str):
 
 
 def choices_for(names, current: str, first=()):
-    """Up to 25 autocomplete choices from names that match what's typed; `first` = (label, value) extras."""
     q = key(current)
     out = [app_commands.Choice(name=l[:100], value=v) for l, v in first if not q or q in key(l)]
     seen = set()
@@ -5007,7 +4565,6 @@ def _action(inter) -> str:
 
 
 async def status_autocomplete(inter: discord.Interaction, current: str):
-    """/status remove: only people whose Status isn't Good (AFI, Waiver...). Add: everyone else."""
     await refresh_cache()
     lays = _cache["flights"].values()
     out_now = sorted({m["name"] for lay in lays for m in lay.roster if m["away"]}, key=str.lower)
@@ -5018,8 +4575,6 @@ async def status_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def pair_autocomplete(inter: discord.Interaction, current: str):
-    """/pair remove: only people in a pair. Add: trainers with no trainee (trainer box) or people with no
-    trainer (trainee box) first, then everyone."""
     await refresh_cache()
     tt = await ac_trainers()
     focused = next((o["name"] for o in inter.data.get("options", [{}]) if o.get("focused")), "")
@@ -5036,10 +4591,9 @@ async def pair_autocomplete(inter: discord.Interaction, current: str):
 
 
 _et_cache = {"t": 0.0, "et": None}
-EVALS_ALL = "*all*"   # /evals remove: the 'everyone on the list' choice
+EVALS_ALL = "*all*"
 
 
-# ---- name suggestions that only offer the people who make sense for that command / option ----
 def _ns(inter, n: str) -> str:
     v = getattr(inter.namespace, n, None)
     return str(getattr(v, "value", v) or "")
@@ -5050,16 +4604,11 @@ def _focused(inter) -> str:
 
 
 def related(names, current: str, first=()):
-    """Choices from the relevant people; if what's typed matches none of them, the whole roster (so anyone
-    can still be reached - the list just starts with who makes sense)."""
     out = choices_for(names, current, first)
     return out or (choices_for(_cache["names"], current) if current.strip() else [])
 
 
 def invalidate_lists():
-    """Something was just written (a command, a sheet write): the Ready For Eval, Trainers and Positions tabs
-    and the rosters are marked out of date, so the next name suggestion / form fetches them fresh - in the
-    background (a suggestion never waits on Google: Discord only gives it 3 seconds)."""
     _et_cache["t"] = 0.0
     _tt_cache["t"] = 0.0
     _pos_cache["t"] = 0.0
@@ -5071,7 +4620,6 @@ _bg_busy = set()
 
 
 def bg_refresh(name: str, fetch):
-    """Runs fetch (an async refresh) in the background, once at a time per name."""
     if name in _bg_busy:
         return
     _bg_busy.add(name)
@@ -5087,8 +4635,6 @@ def bg_refresh(name: str, fetch):
 
 
 async def _cached(store: dict, field: str, loader, max_age: float = 60):
-    """A cached tab for suggestions: answers right away from what's there and refreshes in the background
-    when it's old; only waits when there's nothing at all yet (first use after a restart)."""
     async def fetch():
         store.update({field: await asyncio.to_thread(loader), "t": time.time()})
     if store[field] is None:
@@ -5103,8 +4649,6 @@ async def ac_evaltab():
 
 
 async def fresh_evaltab(timeout: float = 2.2):
-    """Ready For Eval read fresh, for dropdowns in forms (the sheet copy makes it quick). The cached one is only
-    refreshed after it's shown, so a rarely used form would show an old list. Falls back to the cache (or None)."""
     try:
         et = await asyncio.wait_for(asyncio.to_thread(lambda: load_evals()[1]), timeout)
         _et_cache.update(et=et, t=time.time())
@@ -5126,7 +4670,6 @@ async def ac_positions() -> dict:
 
 
 def ac_lays(inter) -> list:
-    """The cached roster layouts - just the session picked in the command, if one is."""
     s = _ns(inter, "session")
     lays = _cache["flights"]
     return [lays[s]] if s in lays else list(lays.values())
@@ -5138,7 +4681,6 @@ def roster_name(lays, name: str) -> str:
 
 
 def eval_people(lays, which: str = "both") -> list:
-    """Who's in an eval right now: 'evaluee' (being evaluated), 'officer' (Eval Officer) or both."""
     out = []
     for lay in lays:
         for f in lay.flights:
@@ -5155,30 +4697,26 @@ def slotted_people(lays) -> list:
 
 
 def cs_people(lays) -> list:
-    """C&S-certified people (can train / evaluate)."""
     c = Certs(lays)
     return sorted({m["name"] for lay in lays for m in lay.roster if m["name"] and c.label(m["name"]) == "C&S"},
                   key=str.lower)
 
 
 async def set_autocomplete(inter: discord.Interaction, current: str):
-    """/set: Evaluator / Evaluee options only offer evaluators and people up for / in an eval."""
     await refresh_cache()
     what, lays = _ns(inter, "what"), ac_lays(inter)
     if what not in ("evaluator", "evaluee"):
-        return choices_for(_cache["names"], current)   # Cert / rope: anyone
+        return choices_for(_cache["names"], current)
     et = await ac_evaltab()
     evaluators = [v for _, v in et.evaluators]
     ready = [vals[0] for rows in et.entries.values() for _, vals in rows]
-    if _focused(inter) == "evaluator":   # the evaluator / the Eval Officer whose eval it is
+    if _focused(inter) == "evaluator":
         officers = eval_people(lays, "officer")
         return related((officers + evaluators) if what == "evaluee" else (evaluators + officers), current)
-    # name: who's being evaluated (now, or up for one on Ready For Eval)
     return related([roster_name(lays, n) for n in ready] + eval_people(lays, "evaluee"), current)
 
 
 async def addcert_autocomplete(inter: discord.Interaction, current: str):
-    """/addcert: who's being evaluated right now, then who's on Ready For Eval."""
     await refresh_cache()
     lays = ac_lays(inter)
     et = await ac_evaltab()
@@ -5187,7 +4725,6 @@ async def addcert_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def evaluator_autocomplete(inter: discord.Interaction, current: str):
-    """/evaluator: remove = who's on the Evaluators list; add = C&S people who aren't on it yet."""
     await refresh_cache()
     on = [v for _, v in (await ac_evaltab()).evaluators]
     if _action(inter) == "remove":
@@ -5198,7 +4735,6 @@ async def evaluator_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def trainer_autocomplete(inter: discord.Interaction, current: str):
-    """/trainer: remove = trainers on the Trainers tab; add = C&S people who aren't on it yet."""
     await refresh_cache()
     tt = await ac_trainers()
     on = sorted({p["trainer"] for p in tt.rows if p["trainer"]}, key=str.lower)
@@ -5210,7 +4746,6 @@ async def trainer_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def unlinked_autocomplete(inter: discord.Interaction, current: str):
-    """/iam, /link add: only roster names nobody has linked yet."""
     await refresh_cache()
     links = await asyncio.to_thread(load_links)
     taken = {key(n) for _, i, _, n in links if i}
@@ -5218,13 +4753,11 @@ async def unlinked_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def slotted_autocomplete(inter: discord.Interaction, current: str):
-    """/unassign: who's slotted on that session (a flight slot or MID box)."""
     await refresh_cache()
     return related(slotted_people(ac_lays(inter)), current)
 
 
 async def free_autocomplete(inter: discord.Interaction, current: str):
-    """/assign: people who are free on that session (not slotted, not skipping / out) first."""
     await refresh_cache()
     lays = ac_lays(inter)
     busy = {key(n) for n in slotted_people(lays)}
@@ -5234,25 +4767,22 @@ async def free_autocomplete(inter: discord.Interaction, current: str):
 
 
 async def skip_autocomplete(inter: discord.Interaction, current: str):
-    """/skip: people slotted on that session first (that's who skipping changes), then everyone."""
     await refresh_cache()
     return choices_for(slotted_people(ac_lays(inter)) + _cache["names"], current)
 
 
 async def linked_autocomplete(inter: discord.Interaction, current: str):
-    """/push test: people linked with /iam (the only ones a push can reach)."""
     await refresh_cache()
     links = await asyncio.to_thread(load_links)
     return related(sorted({n for _, i, _, n in links if i}, key=str.lower), current)
 
 
-# ---------------------------------------------------------------- discord
 intents = discord.Intents.default()
-intents.members = True   # Server Members Intent (on in the Developer Portal): role sync sees everyone who has a role
+intents.members = True
 client = discord.Client(intents=intents)
 
 
-UNLOCKED = {"iam", "help"}   # the only commands that work before someone links themselves with /iam
+UNLOCKED = {"iam", "help"}
 
 
 class Tree(app_commands.CommandTree):
@@ -5264,7 +4794,7 @@ class Tree(app_commands.CommandTree):
         if name.split()[0] not in UNLOCKED:
             try:
                 me = await asyncio.to_thread(linked_name, inter.user.id)
-            except Exception as e:  # can't read the Communication tab - don't lock everyone out
+            except Exception as e:
                 print("link check failed:", repr(e))
                 me = "?"
             if not me:
@@ -5272,7 +4802,6 @@ class Tree(app_commands.CommandTree):
                     "🔒 Link your Discord account to your roster name first: run **`/iam`** (once)."
                     "Then every command you have the role for works.", ephemeral=True)
                 return False
-        # runs right before the command, in the same task: what it writes becomes one /undo step
         start_batch(inter.user.id, "/" + name)
         return True
 
@@ -5294,7 +4823,6 @@ both_choices = [app_commands.Choice(name=s, value=s) for s in SESSIONS + ["Both"
 
 
 def which_sessions(choice) -> list:
-    """Morning / Afternoon / Both (blank = Both) -> the session tabs to use."""
     return [choice.value] if choice and choice.value in SESSIONS else list(SESSIONS)
 
 
@@ -5318,7 +4846,6 @@ def is_trainer(inter: discord.Interaction) -> bool:
     raise NotTrainer()
 
 
-# put on every command that changes the sheet; the error handler answers privately
 trainer_only = app_commands.check(is_trainer)
 
 
@@ -5326,7 +4853,7 @@ class NotAdmin(app_commands.CheckFailure):
     pass
 
 
-ALWAYS_ADMIN_IDS = {x.strip() for x in os.getenv("ALWAYS_ADMIN_IDS", "").split(",") if x.strip()}   # Discord IDs: Superflight Admin everywhere, whatever their roles (.env)
+ALWAYS_ADMIN_IDS = {x.strip() for x in os.getenv("ALWAYS_ADMIN_IDS", "").split(",") if x.strip()}
 
 
 def always_admin(user) -> bool:
@@ -5346,7 +4873,7 @@ class NotEvaluator(app_commands.CheckFailure):
     pass
 
 
-OFFICER_ROLES = ("Officer", "Drill Team Officer", "AL Officer")   # officers can do everything Evaluators can
+OFFICER_ROLES = ("Officer", "Drill Team Officer", "AL Officer")
 
 
 def is_evaluator(inter: discord.Interaction) -> bool:
@@ -5360,12 +4887,11 @@ evaluator_only = app_commands.check(is_evaluator)
 
 
 class Confirm(discord.ui.View):
-    """Yes / Cancel buttons. Only the person who ran the command can press them."""
 
     def __init__(self, user, on_yes):
         super().__init__(timeout=120)
         self.user, self.on_yes = user, on_yes
-        self.what = (_undo.get() or {}).get("what", "a confirmed change")  # the command it came from
+        self.what = (_undo.get() or {}).get("what", "a confirmed change")
 
     async def interaction_check(self, inter: discord.Interaction) -> bool:
         if inter.user.id != self.user.id:
@@ -5397,17 +4923,12 @@ class Confirm(discord.ui.View):
 
 
 async def ask_confirm(inter, question: str, on_yes):
-    """on_yes(button_interaction) runs only if they press Yes. Its interaction is already answered,
-    so it should reply with inter.followup.send. On the website, a tool the person already said yes to there
-    (WebInteraction.confirmed) just runs."""
     if getattr(inter, "confirmed", False):
         return await on_yes(inter)
     await inter.followup.send(question, view=Confirm(inter.user, on_yes))
 
 
 async def refresh_priority():
-    """Re-sorts the Priority tab after a command changed someone's rope / cert / hall / pair, so they move into
-    their new level (no restyle - colors follow the text)."""
     try:
         async with write_lock:
             note = await asyncio.to_thread(
@@ -5418,15 +4939,12 @@ async def refresh_priority():
 
 
 def kick_priority():
-    """Starts refresh_priority if a write since the last one touched anything the Priority tab is built from."""
     if _priority_dirty["on"]:
         _priority_dirty["on"] = False
         asyncio.get_running_loop().create_task(refresh_priority())
 
 
 def admin_mention() -> str:
-    """'<@&id>' for the Superflight Admin role - any capitalization; every role with that name if there are
-    several (plain text if the bot can't find one)."""
     g = client.get_guild(int(GUILD_ID)) if GUILD_ID else (client.guilds[0] if client.guilds else None)
     rs = [x for x in g.roles if x.name.strip().lower() == ADMIN_ROLE.lower()] if g else []
     return " ".join(r.mention for r in rs) or f"@{ADMIN_ROLE}"
@@ -5434,7 +4952,6 @@ def admin_mention() -> str:
 
 TEAM_LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "team_log_channels.json")
 _TEAM_LOG_RE = {
-    # AL's weekly-duty lines carry an "[AL team]" tag - they go to the AL log, not Drill's.
     "drill": re.compile(r"^(?!.*\[AL team\])(🎖️ (Drill|Rope)|📅 (Weekly duties|Duty sign-up)|📅 .{1,60} signed up for|"
                         r"⏰ Weekly duty|📋 .{1,60}'s drill info|➕ Drill requirement|➖ Drill requirement|"
                         r"🚩 |🔄 Team roles|🛡️ Drill|⏸️ .{1,80} on the Drill team)"),
@@ -5443,7 +4960,6 @@ _TEAM_LOG_RE = {
 
 
 def team_log_channels() -> dict:
-    """{'drill': channel id, 'al': channel id} - where Drill Bot / AL Bot post their team's log lines."""
     try:
         with open(TEAM_LOG_FILE, encoding="utf-8") as fh:
             return json.load(fh)
@@ -5457,7 +4973,6 @@ def save_team_log_channels(d: dict):
 
 
 async def _team_log_copy(text: str, team: str | None = None):
-    """The line also goes to its team's log channel (Drill Bot / AL Bot), if one is set."""
     t = text.lstrip()
     kind = team if team in _TEAM_LOG_RE else next((k for k, rx in _TEAM_LOG_RE.items() if rx.search(t)), None)
     cid = team_log_channels().get(kind) if kind else None
@@ -5473,18 +4988,15 @@ async def _team_log_copy(text: str, team: str | None = None):
 
 
 async def log_change(text: str, ping_admin: bool = False, ping: str = "", team: str | None = None):
-    """Posts to the log channel. ping_admin = @mention the Superflight Admin role at the top; ping = a role mention
-    ('<@&id>') to put in front and really ping. A Drill / AL line is also copied to that team's log channel (team=
-    'drill' / 'al' says which; otherwise it's worked out from how the line starts)."""
-    kick_priority()   # every command that changes the sheet logs it - a good moment to re-sort
-    invalidate_lists()   # (also catches changes that didn't go through safe_write)
+    kick_priority()
+    invalidate_lists()
     try:
         asyncio.get_running_loop().create_task(_team_log_copy(text, team))
     except RuntimeError:
         pass
     if not LOG_WEBHOOK:
         return
-    extra = {"allowed_mentions": discord.AllowedMentions.none()}   # quoted text in the log never pings anyone
+    extra = {"allowed_mentions": discord.AllowedMentions.none()}
     if ping:
         text = f"{ping} {text}"
         extra["allowed_mentions"] = discord.AllowedMentions(everyone=False, users=False, roles=True)
@@ -5498,21 +5010,17 @@ async def log_change(text: str, ping_admin: bool = False, ping: str = "", team: 
         print("webhook log failed:", e)
 
 
-# ---- "something's broken" alerts: a problem pings Superflight Admin ONCE (a reminder every few hours while it
-# lasts), and says so when it's fixed - instead of a silent problem nobody notices until the roster is wrong.
-HEALTH_REMIND = 3 * 3600   # still broken: remind this often
-_health: dict = {}         # kind -> {"since", "last_told", "text"}
-_beats: dict = {}          # job -> last time it finished fine (for the watchdog)
-_alert_seen: dict = {}     # crash text -> last posted (the same crash is posted at most once every 6 hours)
+HEALTH_REMIND = 3 * 3600
+_health: dict = {}
+_beats: dict = {}
+_alert_seen: dict = {}
 
 
 def beat(job: str):
-    """A background job finished fine just now (the watchdog checks these)."""
     _beats[job] = time.time()
 
 
 async def health_problem(kind: str, text: str, err: BaseException | None = None):
-    """Something's broken: @Superflight Admin in the log channel the first time, then a reminder every few hours."""
     now, h = time.time(), _health.get(kind)
     if h and now - h["last_told"] < HEALTH_REMIND:
         return
@@ -5527,7 +5035,6 @@ async def health_problem(kind: str, text: str, err: BaseException | None = None)
 
 
 async def health_ok(kind: str, text: str | None = None):
-    """It works again: says so (no ping) if it had been reported as broken."""
     h = _health.pop(kind, None)
     if h:
         mins = int((time.time() - h["since"]) // 60)
@@ -5535,10 +5042,8 @@ async def health_ok(kind: str, text: str | None = None):
 
 
 async def watchdog_loop():
-    """Every 2 minutes: jobs that should run every minute but haven't finished fine in a while - stuck, or
-    failing every time - are reported (a hang raises no error, so it would never be noticed otherwise)."""
     await asyncio.sleep(300)
-    jobs = {   # job -> (minutes before it counts as broken, what it means for people)
+    jobs = {
         "minute check": (20, "The bot hasn't been able to re-read the sheet from Google. What Discord shows "
                              "(rosters, forms, suggestions) may be out of date, and edits in the sheet aren't "
                              "being picked up."),
@@ -5548,7 +5053,7 @@ async def watchdog_loop():
     while True:
         now = time.time()
         for job, (mins, what) in jobs.items():
-            if job in _health:   # (the job already reported its own failure: one ping per problem)
+            if job in _health:
                 continue
             last = _beats.get(job, _started_at)
             if now - last > mins * 60:
@@ -5562,20 +5067,15 @@ _started_at = time.time()
 
 
 def _temporary(err) -> bool:
-    """An error that fixes itself: Google Sheets busy / down (429, 5xx, an HTML error page), Discord's servers, a
-    dropped connection or a timeout."""
     if isinstance(err, gspread.exceptions.APIError):
         status = getattr(getattr(err, "response", None), "status_code", 0)
         return status == 429 or status >= 500 or "<html" in str(err).lower()
-    import requests   # (gspread's own HTTP library)
+    import requests
     return isinstance(err, (discord.DiscordServerError, aiohttp.ClientConnectionError, asyncio.TimeoutError,
                             TimeoutError, ConnectionError, requests.ConnectionError, requests.Timeout))
 
 
 async def alert(text: str, err: BaseException | None = None):
-    """Crash alert: posts to the log webhook with the end of the error's traceback - only for things a person has to
-    fix. A temporary outage (Google / Discord busy, a network blip) only goes to the server log: the next run
-    retries it. The same crash again within 6 hours isn't posted again."""
     if _temporary(err):
         print("ALERT (temporary, not posted):", text, repr(err)[:300])
         return
@@ -5603,7 +5103,6 @@ async def pick_member(inter, lay: Layout, query: str):
 
 
 def board_flights(lay: Layout, hall_filter: str | None = None) -> list:
-    """Flights in use, in board order: Dolan first, then Thompson, each Alpha -> Zulu (all-None flights left out)."""
     def order(f):
         hall = f["hall"].lower()
         h = BOARD_HALL_ORDER.index(hall) if hall in BOARD_HALL_ORDER else len(BOARD_HALL_ORDER)
@@ -5614,7 +5113,7 @@ def board_flights(lay: Layout, hall_filter: str | None = None) -> list:
     for f in sorted(lay.flights, key=order):
         if hall_filter and f["hall"].lower() != hall_filter.lower():
             continue
-        if not any(s["pos"] in OTHER for s in f["slots"]):   # (all None - not in use: no Guide put there either)
+        if not any(s["pos"] in OTHER for s in f["slots"]):
             continue
         out.append(f)
     return out
@@ -5647,7 +5146,6 @@ def board_embeds(lay: Layout, hall_filter: str | None, title_date: str):
     return embeds[:10]
 
 
-# ------------------------------------------------------------- read-only commands
 @tree.command(description="Show the flight board for a session")
 @app_commands.choices(session=session_choices)
 @app_commands.describe(hall=f"Optional: {' or '.join(HALL_NAMES)}")
@@ -5767,8 +5265,6 @@ async def certs(inter: discord.Interaction, session: app_commands.Choice[str]):
 
 
 async def certs_embed(sess: str | None = None) -> discord.Embed:
-    """One session's cert progress, or (sess None) both: certs are the same on both rosters (synced), so each
-    person is listed once with their Morning and Afternoon spots."""
     data = await asyncio.to_thread(load_all)
     lays = {s: lay for s, (_, lay) in data.items() if sess is None or s == sess}
     c = Certs([l for _, l in data.values()])
@@ -5829,8 +5325,6 @@ async def check(inter: discord.Interaction, session: app_commands.Choice[str]):
                 continue
             if m["skip"]:
                 problems.append(f"⛔ {w}: **{m['name']}** is marked Skipping")
-            # other hall on purpose: an Eval Officer (evals use the other hall when theirs is full), or a trainer
-            # marching with a trainee from this hall in the training row next to them
             with_trainee = s["pos"] in OTHER and not s["training"] and any(
                 x is not s and x["pos"] == s["pos"] and x["name"] and x["training"]
                 and (lay.by_key.get(key(x["name"])) or {}).get("house", "").lower() == (f["hall"] or "").lower()
@@ -5868,7 +5362,6 @@ async def check(inter: discord.Interaction, session: app_commands.Choice[str]):
         if not p["trainee"]:
             continue
         T, E = p["trainer"], p["trainee"]
-        # someone in an eval (either side) isn't marching with their partner today - not a pair problem
         if eval_spots(lay, T) or eval_spots(lay, E):
             continue
         ts = [(f, s) for f, s in lay.slots_for(T) if s["pos"] in OTHER]
@@ -5899,7 +5392,6 @@ async def check(inter: discord.Interaction, session: app_commands.Choice[str]):
 
 
 async def unable(inter: discord.Interaction):
-    """Everyone whose roster Status isn't Good, per session, grouped by Status."""
     await inter.response.defer()
     data = await asyncio.to_thread(load_all)
     e = discord.Embed(title="Unable to March (roster Status)", color=0xC53030)
@@ -5919,7 +5411,6 @@ UNTIL_HELP = "Blank = until someone sets them back to Good. A date = back to Goo
 
 
 def status_until() -> dict:
-    """{name key: {name, status, sessions, until (ISO)}} - Statuses with an end date (optional, from the form)."""
     try:
         with open(STATUS_UNTIL_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -5933,8 +5424,6 @@ def save_status_until(d: dict):
 
 
 async def expire_statuses():
-    """Every minute: a Status whose end date has passed goes back to Good (only if it's still that Status - set
-    by hand to something else since = left alone)."""
     d = status_until()
     today = dt.datetime.now(TZ).date()
     due = {k: v for k, v in d.items() if dt.date.fromisoformat(v["until"]) < today}
@@ -5954,8 +5443,6 @@ async def expire_statuses():
 
 async def addunable(inter: discord.Interaction, category: app_commands.Choice[str], name: str | None = None,
                     when: app_commands.Choice[str] | None = None, until: str | None = None):
-    """Sets their roster Status to the category (AFI, Waiver...) - that's what keeps them from marching.
-    until (optional, '11/25'): back to Good automatically after that day."""
     end = None
     if until and until.strip():
         end = parse_day(until)
@@ -5971,7 +5458,7 @@ async def addunable(inter: discord.Interaction, category: app_commands.Choice[st
             return
         sessions = {"Mornings only": ["Morning"], "Afternoons only": ["Afternoon"]}.get(when.value if when else "")
         marked = await asyncio.to_thread(set_status, data, n, category.value, sessions)
-    if not marked and end:   # already that Status: just the end date
+    if not marked and end:
         d = status_until()
         d[key(n)] = {"name": n, "status": category.value, "sessions": sessions or list(SESSIONS),
                      "until": end.isoformat()}
@@ -5999,7 +5486,6 @@ async def addunable(inter: discord.Interaction, category: app_commands.Choice[st
 
 
 async def removeunable(inter: discord.Interaction, name: str | None = None):
-    """Sets their roster Status back to Good on every session where it says they can't march."""
     await inter.response.defer()
     async with write_lock:
         data = await asyncio.to_thread(load_all)
@@ -6033,7 +5519,7 @@ async def evals(inter: discord.Interaction, name: str | None = None):
         _, role, partner = tt.pair_of(me) if tt and me else (None, None, None)
         mine = partner if role == "trainer" and partner else None
         q = await who_q(i, "name", "Who's ready?", nm or name or mine, await all_names(), "evals", retry=add)
-        if not q:   # (no name in the command and no trainee of yours to fill in: the roster is too long for a form)
+        if not q:
             return
         await then_form(i, "Put someone up for an eval", [
             q,
@@ -6090,7 +5576,7 @@ async def evals_run(inter: discord.Interaction, act: str, name: str | None,
             await asyncio.to_thread(safe_write, ws, et, changes)
             msg = f"➖ Took **{n}** off {EVAL_TAB} ({', '.join(gone)})"
             still_on = any(et.find(s, n) for s in et.c if s not in gone)
-            if key(n) in eval_presets() and not still_on:   # off both lists: no eval coming, drop the preset
+            if key(n) in eval_presets() and not still_on:
                 set_eval_preset(n, None)
                 msg += ". And cleared their preset evaluator"
         else:
@@ -6104,15 +5590,13 @@ async def evals_run(inter: discord.Interaction, act: str, name: str | None,
                     return await inter.followup.send(f"**{n}** is already on {EVAL_TAB} for {sec}.")
                 await asyncio.to_thread(safe_write, ws, et,
                                         et.add(sec, [n, eval_house(data, n), inter.user.display_name, today_text()]))
-                # only added to the list - /autoassign puts them in an eval with an evaluator
-                # (/set evaluator changes who evaluates them afterwards)
                 msg = (f"📝 **{n}** is ready for their **{sec}** eval, added to {EVAL_TAB}. "
                        "Auto-assign (`/roster`) slots the eval and picks the evaluator.")
             else:
-                msg = None   # they already have it: a re-eval - asked first, below (outside the lock)
+                msg = None
     if msg is None:
         return await ask_reeval(inter, n, sec, has)
-    _et_cache["t"] = 0   # the name suggestions change
+    _et_cache["t"] = 0
     await inter.followup.send(msg)
     await log_change(f"{msg}, by {inter.user.display_name}")
 
@@ -6121,8 +5605,6 @@ PRESET_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_pre
 
 
 def eval_presets() -> dict:
-    """{evaluee key: {"evaluee", "evaluator", "by", "date"}} - evaluator / evaluee pairs set ahead with /set
-    (before the eval exists). /autoassign gives that person's eval to that evaluator; /endeval clears it."""
     try:
         with open(PRESET_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -6132,12 +5614,11 @@ def eval_presets() -> dict:
 
 PERMA_EVAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perma_evaluators.json")
 BACK_ROW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "troll_back_row.json")
-TROLL_FOR = {"Until removed": None, "1 hour": 1, "6 hours": 6, "1 day": 24, "3 days": 72, "1 week": 168}   # the timer
+TROLL_FOR = {"Until removed": None, "1 hour": 1, "6 hours": 6, "1 day": 24, "3 days": 72, "1 week": 168}
 _troll_lock = threading.Lock()
 
 
 def _troll_load(path: str) -> dict:
-    """A troll's entries - any whose timer ran out are dropped (and saved that way)."""
     with _troll_lock:
         try:
             with open(path, encoding="utf-8") as f:
@@ -6159,7 +5640,6 @@ def _troll_save(path: str, d: dict):
 
 
 def troll_until(choice: str | None) -> str | None:
-    """'1 day' -> when it switches off (ISO); 'Until removed' / blank -> None."""
     h = TROLL_FOR.get(choice or "Until removed")
     return (dt.datetime.now(TZ) + dt.timedelta(hours=h)).isoformat() if h else None
 
@@ -6172,9 +5652,6 @@ def troll_until_text(v: dict) -> str:
 
 
 def perma_evaluators() -> dict:
-    """{evaluee key: {"evaluee", "evaluator", "by", "date", "until"}} - /troll's perma evaluators: every eval that
-    person is put up for goes to that evaluator (waits for them if they're busy). Never used up - only removed, or
-    its timer runs out. Secret: not shown on the Ready For Eval list or in the log channel."""
     return _troll_load(PERMA_EVAL_FILE)
 
 
@@ -6190,8 +5667,6 @@ def set_perma_evaluator(evaluee: str, evaluator: str | None, by: str = "", until
 
 
 def back_row() -> dict:
-    """{key: {"name", "by", "date", "until"}} - /troll's back row: whenever the roster is auto-assigned, that person's
-    row (with whoever's in it with them) ends up in the last flight of their school house. Secret."""
     return _troll_load(BACK_ROW_FILE)
 
 
@@ -6206,12 +5681,10 @@ def set_back_row(name: str, on: bool, by: str = "", until: str | None = None) ->
 
 
 def eval_presets_for_planning() -> dict:
-    """Who evaluates whom when evals are planned: a one-time /set preset first, else a perma evaluator."""
     return {**perma_evaluators(), **eval_presets()}
 
 
 def set_eval_preset(evaluee: str, evaluator: str | None, by: str = ""):
-    """Saves (or with evaluator=None, clears) who evaluates `evaluee`'s next eval."""
     d = eval_presets()
     if evaluator:
         d[key(evaluee)] = {"evaluee": evaluee, "evaluator": evaluator, "by": by, "date": today_text()}
@@ -6221,14 +5694,13 @@ def set_eval_preset(evaluee: str, evaluator: str | None, by: str = ""):
         json.dump(d, f, indent=1)
 
 
-REEVAL_YES = "Re-eval them"   # (the website's Ready For Eval tool: yes to a re-eval)
-REEVAL_TAG = "Re-Eval"   # on the name on Ready For Eval - 'Neumann [Re-Eval]': they already have that cert
-                         # (name matching ignores [tags], so it's still Neumann everywhere)
+REEVAL_YES = "Re-eval them"
+REEVAL_TAG = "Re-Eval"
 
 
 def is_reeval(vals) -> bool:
     name, by = (vals[0] if vals else ""), (vals[2] if len(vals) > 2 else "")
-    return f"[{REEVAL_TAG.lower()}]" in name.lower() or "(re-eval)" in by.lower()   # (old rows: in Added By)
+    return f"[{REEVAL_TAG.lower()}]" in name.lower() or "(re-eval)" in by.lower()
 
 
 def eval_house(data, n: str) -> str:
@@ -6241,8 +5713,6 @@ def today_text() -> str:
 
 
 async def ask_reeval(inter, n: str, sec: str, has: set):
-    """/evals for someone who already has that cert (or is C&S): warn, and only add them on a Yes - marked
-    'Name [Re-Eval]' so /autoassign still gives them the eval. C&S with no position picked: they choose which."""
     async def add(i, pos):
         async with write_lock:
             data = await asyncio.to_thread(load_all)
@@ -6259,13 +5729,13 @@ async def ask_reeval(inter, n: str, sec: str, has: set):
 
     warn = f"⚠️ **{n}** already has **{cert_label(has)}**"
     web = isinstance(inter, WebInteraction)
-    if web and not inter.confirmed:   # (the website has no buttons: its "Already has that cert?" box is the yes)
+    if web and not inter.confirmed:
         return await inter.followup.send(f"{warn}. Nothing was changed. To re-eval them, set **Already has that "
                                          f"cert?** to **{REEVAL_YES}** and press it again.")
     if sec == "Either" and web:
         return await inter.followup.send(f"{warn}, both certs. Pick **Command** or **Shadow** under **Which "
                                          "eval?** for the re-eval, then press it again.")
-    if sec == "Either":   # C&S, no position given: which one are they re-doing?
+    if sec == "Either":
         runner = inter.user.id
         await inter.followup.send(
             f"{warn}. Both certs. Put them up for a **re-eval** anyway? Pick which one:",
@@ -6278,7 +5748,6 @@ async def ask_reeval(inter, n: str, sec: str, has: set):
 
 
 async def clear_evals(inter, sec: str | None):
-    """/evals remove: Everyone - after a Yes, empties the Command / Shadow list (or both)."""
     _, et = await asyncio.to_thread(load_evals)
     secs = [sec] if sec else list(et.entries)
     who = {s: [vals[0] for _, vals in et.entries[s]] for s in secs}
@@ -6289,7 +5758,7 @@ async def clear_evals(inter, sec: str | None):
 
     async def go(i):
         async with write_lock:
-            ws, et2 = await asyncio.to_thread(load_evals)   # fresh, in case it changed
+            ws, et2 = await asyncio.to_thread(load_evals)
             changes = [(r, et2.c[s] + k, vals[k], "") for s in secs for r, vals in et2.entries[s]
                        for k in range(len(EVAL_HEADERS)) if vals[k]]
             if changes:
@@ -6325,8 +5794,6 @@ async def show_evals(inter, private: bool = False):
 
 
 def form_eval_requests() -> list:
-    """Latest Schedule Form answer per person who marked something under 'ready for an Evaluation'.
-    No form tab (deleted / renamed) = no form section, not an error."""
     ws = _find_tab(FORM_TAB)
     if not ws:
         return []
@@ -6355,9 +5822,7 @@ def form_eval_requests() -> list:
     return lines
 
 
-# ------------------------------------------------------------- editing commands
 def has_role(inter, *names, drill: bool = False) -> bool:
-    """drill=True: a Drill team check - the Tech Wolf's website access (everything but the Drill team) doesn't count."""
     mine = {r.name.lower() for r in getattr(inter.user, "roles", [])}
     if always_admin(inter.user) or (getattr(inter, "tech_wolf", False) and not drill):
         mine.add(ADMIN_ROLE.lower())
@@ -6365,7 +5830,6 @@ def has_role(inter, *names, drill: bool = False) -> bool:
 
 
 def is_tech_wolf(uid) -> bool:
-    """The AL Tech Wolf (AL Officers table): on the website they see and use everything but the Drill team."""
     try:
         me = linked_name(uid)
         return bool(me and "Tech Wolf" in al_positions_of(me, al_officer_holders()))
@@ -6374,8 +5838,6 @@ def is_tech_wolf(uid) -> bool:
 
 
 async def self_or_any(inter, names: dict, name: str | None, what: str):
-    """For commands anyone can use: blank name = you (from /iam). Without the Trainer (or admin) role
-    you can only do it for yourself. Returns the roster name, or None after replying why not."""
     me = await asyncio.to_thread(linked_name, inter.user.id)
     staff = has_role(inter, *TRAINER_ROLES, ADMIN_ROLE)
     if not name:
@@ -6398,12 +5860,11 @@ async def self_or_any(inter, names: dict, name: str | None, what: str):
 @app_commands.autocomplete(name=unlinked_autocomplete)
 @app_commands.describe(name="Your roster name - start typing, it autofills (blank = a form that guesses you)")
 async def iam(inter: discord.Interaction, name: str | None = None):
-    if name:   # picked from the autofill: nothing else to ask
+    if name:
         return await iam_link(inter, name)
     if True:
         me = await my_name(inter)
         u = inter.user
-        # not linked yet: guess them from their Discord name / server nickname ('AB Scott, Colton' -> Scott)
         guesses = [] if me else await prefill(
             guess_me, form_layouts(), [getattr(u, "nick", None), getattr(u, "global_name", None), u.display_name, u.name],
             fallback=[])
@@ -6444,7 +5905,7 @@ async def link(inter: discord.Interaction, user: discord.Member, name: str):
         if not n:
             return
         owner = await asyncio.to_thread(linked_user, n)
-        if owner and owner != str(user.id):  # the name moves to the new account
+        if owner and owner != str(user.id):
             await asyncio.to_thread(set_link, owner, "", None, inter.user.display_name)
         await asyncio.to_thread(set_link, user.id, user.name, n, inter.user.display_name)
     msg = f"🔗 {user.mention} is now **{n}**" + (f" (taken from <@{owner}>)" if owner and owner != str(user.id) else "")
@@ -6465,13 +5926,11 @@ async def unlink(inter: discord.Interaction, user: discord.Member):
 
 
 class ChoiceButtons(discord.ui.View):
-    """A row of buttons, each with its own callback (None = just close the question).
-    who(interaction) decides who may press them."""
 
     def __init__(self, options, who, timeout=900):
         super().__init__(timeout=timeout)
         self.who = who
-        self.what = (_undo.get() or {}).get("what", "a button")  # the command it came from
+        self.what = (_undo.get() or {}).get("what", "a button")
         for label, style, cb in options:
             b = discord.ui.Button(label=label[:80], style=style)
             b.callback = self._wrap(label, cb)
@@ -6498,9 +5957,6 @@ class ChoiceButtons(discord.ui.View):
             await alert(f"{self.what} (button) failed for {inter.user.display_name}", error)
 
 
-# ------------------------------------------------------------- pop-up forms
-# Commands that need a few things filled in open a form when those options are left blank (typing them
-# still works). A form is a list of fields: ftext(...) = a text box, fpick(...) = a dropdown.
 def ftext(k: str, label: str, default: str | None = None, help: str | None = None, required: bool = True,
           placeholder: str | None = None, long: bool = False) -> dict:
     return {"key": k, "kind": "text", "label": label, "default": default, "help": help, "required": required,
@@ -6508,13 +5964,11 @@ def ftext(k: str, label: str, default: str | None = None, help: str | None = Non
 
 
 def fchannel(k: str, label: str, default=None, help: str | None = None, required: bool = True) -> dict:
-    """A text / announcement channel dropdown (Discord's own channel picker). default = a channel."""
     return {"key": k, "kind": "channel", "label": label, "default": default, "help": help, "required": required}
 
 
 def fmulti(k: str, label: str, options: list, default: list | None = None, help: str | None = None,
            required: bool = True) -> dict:
-    """Pick one or more (answer: 'A, B')."""
     return {"key": k, "kind": "multi", "label": label, "options": options, "default": default or [], "help": help,
             "required": required}
 
@@ -6527,8 +5981,6 @@ def fpick(k: str, label: str, options: list, default: str | None = None, help: s
 
 def fname(k: str, label: str, options: list, default: str | None = None, help: str | None = None,
           required: bool = True) -> dict:
-    """A name: a dropdown of the likely people (options - e.g. trainees with no trainer) plus a text box under
-    it to type anyone else. With no options (or more than 25) it's just the text box, filled with default."""
     if not options or len(options) > 25:
         return ftext(k, label, default=default, help=help or NAME_HELP, required=required)
     return {"key": k, "kind": "name", "label": label, "options": options, "default": default, "help": help,
@@ -6536,7 +5988,6 @@ def fname(k: str, label: str, options: list, default: str | None = None, help: s
 
 
 def fpeople(k: str, label: str, names: list, help: str | None = None, required: bool = True) -> dict:
-    """Anyone on the roster: the names A-Z split over up to 3 dropdowns, plus a box to type a name."""
     names = sorted(dict.fromkeys(n for n in names if n), key=str.lower)
     if not names:
         return ftext(k, label, help=help or NAME_HELP, required=required)
@@ -6544,37 +5995,28 @@ def fpeople(k: str, label: str, names: list, help: str | None = None, required: 
             "required": required}
 
 
-# Names autofill only in a command's own options (a form can't, and its dropdowns stop at 25 names). So the
-# commands that ask for someone take an optional name option that autofills from the whole roster as you type;
-# the form then opens with that name already filled in. Leave it out and the form asks as before.
 NAME_OPT = "Optional: start typing - it autofills from the roster. Then the form opens with them filled in"
 
 
 def typed(k: str, label: str, name: str | None, otherwise: dict, required: bool = True) -> dict:
-    """The name picked in the command's autofill (a box with it filled in), or the form's usual question."""
     if not name:
         return otherwise
     return ftext(k, label, default=name, required=required, help="Filled in from the command - change it if needed")
 
 
 def fuser(k: str, label: str, help: str | None = None) -> dict:
-    """A Discord member picker (Discord's own)."""
     return {"key": k, "kind": "user", "label": label, "default": None, "help": help, "required": True}
 
 
 def pick(value: str | None):
-    """A form's dropdown answer as the app_commands.Choice the command code expects (None stays None)."""
     return app_commands.Choice(name=value, value=value) if value else None
 
 
 class _FormNS(dict):
-    """A stand-in for a command's options, so its name suggestions can fill a form dropdown."""
     __getattr__ = dict.get
 
 
 async def offer(ac, inter, focused: str = "name", **opts) -> list:
-    """What a command's name suggestions show with nothing typed (up to 25 names) - the dropdown in its form.
-    Gives up after 1.5 s (Discord needs the form within 3 s): then the form just has the text box."""
     space = _FormNS(dict(vars(inter.namespace)) if getattr(inter, "namespace", None) else {})
     space.update(opts)
     fake = type("FormInter", (), {})()
@@ -6591,7 +6033,6 @@ YES_NO = ["Yes", "No"]
 
 
 class Form(discord.ui.Modal):
-    """The pop-up. On Submit: on_done(interaction, {key: answer or None}) runs as the same /undo step."""
 
     def __init__(self, title: str, fields: list, on_done, what: str):
         super().__init__(title=title[:45], timeout=900)
@@ -6617,14 +6058,14 @@ class Form(discord.ui.Modal):
                     options=[discord.SelectOption(label=o[:100], value=o[:100], default=(o == f["default"]))
                              for o in f["options"][:25]],
                     required=f["required"], placeholder="Pick one")))
-            elif f["kind"] == "multi":   # pick one or more - the answer is 'A, B'
+            elif f["kind"] == "multi":
                 opts = f["options"][:25]
                 parts.append((f["label"], f["help"], discord.ui.Select(
                     options=[discord.SelectOption(label=o[:100], value=o[:100], default=(o in (f["default"] or [])))
                              for o in opts],
                     required=f["required"], min_values=1 if f["required"] else 0, max_values=len(opts),
                     placeholder="Pick one or more")))
-            elif f["kind"] == "people":   # everyone: split over up to 3 dropdowns (25 each), then a box to type
+            elif f["kind"] == "people":
                 names = f["options"][:75]
                 k_ = max(1, -(-len(names) // 25))
                 size = -(-len(names) // k_)
@@ -6636,7 +6077,7 @@ class Form(discord.ui.Modal):
                         required=False, placeholder="Pick someone")))
                 parts.append(("...or type a name", None, discord.ui.TextInput(
                     required=False, max_length=100, placeholder="Someone not in the lists")))
-            else:   # name: the likely people in a dropdown, and a box to type anyone else
+            else:
                 parts.append((f["label"], f["help"] or "Pick from the list, or type a name in the next box",
                               discord.ui.Select(options=[discord.SelectOption(label=o[:100], value=o[:100],
                                                                               default=(o == f["default"]))
@@ -6644,7 +6085,7 @@ class Form(discord.ui.Modal):
                                                 required=False, placeholder="Pick someone")))
                 parts.append((f"...or type a name"[:45], None, discord.ui.TextInput(
                     required=False, max_length=100, placeholder="Someone not in the list")))
-            if n + len(parts) > 5:   # Discord: at most 5 questions per form - a field that doesn't fit keeps its default
+            if n + len(parts) > 5:
                 self.fixed[f["key"]] = f["default"]
                 continue
             n += len(parts)
@@ -6662,8 +6103,8 @@ class Form(discord.ui.Modal):
         for k, comps in self.inputs.items():
             got = [c.value.strip() if isinstance(c, discord.ui.TextInput) else
                    (", ".join(c.values) if getattr(c, "max_values", 1) > 1 else (c.values[0] if c.values else ""))
-                   for c in comps]   # (a channel picker gives the channel itself)
-            if len(got) >= 2:   # name dropdown(s) + a box: a typed name wins over the dropdowns
+                   for c in comps]
+            if len(got) >= 2:
                 picked = [g for g in got[:-1] if g]
                 if not got[-1] and len(picked) > 1:
                     return await inter.response.send_message(
@@ -6677,7 +6118,7 @@ class Form(discord.ui.Modal):
         if missing:
             return await inter.response.send_message("Fill in " + ", ".join(f"**{m}**" for m in missing)
                                                      + " and try again.", ephemeral=True)
-        start_batch(inter.user.id, self.what)   # what the form changes is one /undo step, like the command
+        start_batch(inter.user.id, self.what)
         await self.on_done(inter, vals)
 
     async def on_error(self, inter: discord.Interaction, error: Exception):
@@ -6698,13 +6139,11 @@ class Form(discord.ui.Modal):
 
 
 async def open_form(inter: discord.Interaction, title: str, fields: list, on_done, what: str | None = None):
-    """Shows the form in answer to this command (has to be its first reply - before any defer)."""
     what = what or (_undo.get() or {}).get("what") or "a form"
     await inter.response.send_modal(Form(title, fields, on_done, what))
 
 
 async def my_name(inter) -> str | None:
-    """The roster name this Discord user linked with /iam (cached - quick enough before a form)."""
     try:
         return await asyncio.to_thread(linked_name, inter.user.id)
     except Exception:
@@ -6713,28 +6152,24 @@ async def my_name(inter) -> str | None:
 
 SESSION_PICK = SESSIONS + ["Both"]
 NAME_HELP = "As it's on the roster, e.g. Smith (the rope tag isn't needed)"
-_tt_cache = {"t": 0.0, "tt": None}   # the Trainers tab, for form dropdowns (also refreshed by the roles loop)
+_tt_cache = {"t": 0.0, "tt": None}
 
 
 def form_layouts() -> dict:
-    """{session: Layout} from the name cache - may be a couple of minutes old, which is fine for filling in
-    a form. Never waits on Google: a stale cache is refreshed in the background for next time."""
     if time.time() - _cache["t"] > 120:
         asyncio.get_running_loop().create_task(refresh_cache())
     return _cache["flights"]
 
 
 def form_trainers():
-    """The Trainers tab from cache (None if not read yet - then it's read in the background)."""
     if _tt_cache["tt"] is None or time.time() - _tt_cache["t"] > 60:
         async def fetch():
             _tt_cache.update(tt=await asyncio.to_thread(lambda: load_trainers()[1]), t=time.time())
-        bg_refresh("tt", fetch)   # (one at a time - shared with the suggestions' refresh)
+        bg_refresh("tt", fetch)
     return _tt_cache["tt"]
 
 
 async def prefill(fn, *args, fallback=None):
-    """Works out a form's suggestions in a thread, giving up after 1.5 s (Discord needs the form within 3 s)."""
     try:
         return await asyncio.wait_for(asyncio.to_thread(fn, *args), 1.5)
     except Exception:
@@ -6742,19 +6177,15 @@ async def prefill(fn, *args, fallback=None):
 
 
 def untag(name: str) -> str:
-    """'Smith [Comm Eval]' -> 'Smith'."""
     return re.sub(r"\s*\[[^\]]*\]", "", name or "").strip()
 
 
 def member_of(lays: dict, name: str | None):
-    """Their roster row (Morning first), or None."""
     k = key(untag(name or "")) if name else ""
     return next((lay.by_key[k] for lay in lays.values() if k and k in lay.by_key), None)
 
 
 def guess_me(lays: dict, discord_names: list) -> list:
-    """/iam: roster names that look like this person's Discord name / nickname ('AB Scott, Colton' -> Scott),
-    leaving out names someone else already linked."""
     names = {key(m["name"]): m["name"] for lay in lays.values() for m in lay.roster}
     taken = {key(n) for _, i, _, n in load_links() if i}
     words = {key(w) for dn in discord_names for w in re.split(r"[^A-Za-z0-9'-]+", dn or "") if len(key(w)) >= 3}
@@ -6764,13 +6195,11 @@ def guess_me(lays: dict, discord_names: list) -> list:
 
 
 def slotted_sessions(lays: dict, name: str) -> list:
-    """The sessions they have a spot in (flight slot or MID box)."""
     m = member_of(lays, name)
     return [s for s, lay in lays.items() if m and (lay.slots_for(m["name"]) or lay.group_slots_for(m["name"]))]
 
 
 def pair_suggestions(lays: dict, tt) -> tuple:
-    """(trainers on the Trainers tab with no trainee, people with no trainer who aren't C&S) - for /pair add."""
     if tt is None:
         return [], []
     certs_ = Certs(list(lays.values()))
@@ -6783,7 +6212,6 @@ def pair_suggestions(lays: dict, tt) -> tuple:
 
 
 def in_eval_now(lays: dict) -> dict:
-    """{roster name: cert} for everyone being evaluated right now ([Comm Eval] / [Shad Eval] in a slot)."""
     out = {}
     for lay in lays.values():
         for f in lay.flights:
@@ -6796,7 +6224,6 @@ def in_eval_now(lays: dict) -> dict:
     return out
 
 
-# ------------------------------------------------------------- buttons: /me, the skip panel
 class _PrivateFollowup:
     def __init__(self, f):
         self._f = f
@@ -6826,9 +6253,6 @@ class _PrivateResponse:
 
 
 class Private:
-    """Wraps an interaction so a command's replies only show to the person who pressed the button (the
-    skip panel is in a shared channel - nobody else needs to see 'Smith skipping...'). The log channel
-    still gets the full post."""
 
     def __init__(self, inter):
         self._i = inter
@@ -6840,7 +6264,6 @@ class Private:
 
 
 def ok_view(label: str, on_yes, who_id: int) -> discord.ui.View:
-    """'Yes, <label>' / 'Cancel' for one person, private to them."""
     v = discord.ui.View(timeout=300)
     yes = discord.ui.Button(label=label[:80], style=discord.ButtonStyle.danger)
     no = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
@@ -6866,7 +6289,6 @@ def ok_view(label: str, on_yes, who_id: int) -> discord.ui.View:
 
 
 async def ask_skip_me(inter: discord.Interaction, session: str, source: str, offer_next: bool = True):
-    """A skip button was pressed: 'Skip you for <session>?' privately, then /skip for them (linked only)."""
     me = await my_name(inter)
     if not me:
         return await inter.response.send_message(
@@ -6879,10 +6301,9 @@ async def ask_skip_me(inter: discord.Interaction, session: str, source: str, off
 
     today = dt.datetime.now(TZ).date()
     sess_list = list(SESSIONS) if session == "Both" else [session]
-    rd = await skip_day_for(sess_list)   # the day do_skip will really change (weekend: Monday; 6:30 PM on: tomorrow)
+    rd = await skip_day_for(sess_list)
 
     async def go(i):
-        # the day said in the question is the day changed - if it would be another day now, nothing is done
         if await skip_day_for(sess_list) != rd:
             return await i.followup.send(f"⚠️ The roster changed over to a new day since you pressed, so **nothing was "
                                          f"changed** (it would no longer be {day_text(rd)}). Press the button again.",
@@ -6890,7 +6311,6 @@ async def ask_skip_me(inter: discord.Interaction, session: str, source: str, off
         start_batch(i.user.id, f"the {source}, {rd.strftime('%A')} button" if source == "skip panel"
                     else f"{source}, {rd.strftime('%A')}")
         await do_skip(Private(i), me, pick(session))
-    # say WHICH day (a 'Skip Morning' button means today's roster) - and offer the next marching day instead
     when = "today" if rd == today else "tomorrow" if rd == today + dt.timedelta(days=1) else ""
     what = session if session != "Both" else "Morning and Afternoon"
     st = next_state()
@@ -6909,7 +6329,6 @@ async def ask_skip_me(inter: discord.Interaction, session: str, source: str, off
         v.add_item(other)
     now_ = dt.datetime.now(TZ)
     if rd == now_.date() and all(now_.time() >= SESSION_OVER[s] for s in sess_list):
-        # today's session already happened (Morning is done by 8:30): skipping it would do nothing - offer the next day
         v2 = discord.ui.View(timeout=300)
         for c in v.children:
             if getattr(c, "label", "").startswith("No - "):
@@ -6924,22 +6343,20 @@ async def ask_skip_me(inter: discord.Interaction, session: str, source: str, off
         view=v, ephemeral=True)
 
 
-SKIP_PANEL_ID = "skippanel:"   # custom_id prefix - the panel's buttons keep working after a restart
+SKIP_PANEL_ID = "skippanel:"
 
 
 def panel_labels() -> dict:
-    """Skip panel button labels, always with the day's name: 'Skip Wednesday Morning', 'Skip both Wednesday' (never
-    'today' / 'tomorrow'). The first row is the real roster's day, the second the dated tabs' day."""
     try:
         now = dt.datetime.now(TZ)
         today, rd = now.date(), roster_day(now)
         st = next_state()
         nd = dt.date.fromisoformat(st["date"]) if st.get("date") else next_day_date(now)
-        if nd <= rd:   # (the rollover hasn't happened yet - it's off, or about to)
+        if nd <= rd:
             nd = next_weekday(rd)
-        if rd < today:   # the weekend: the first row skips the next marching day too (Friday's is over)
+        if rd < today:
             rd = nd
-    except Exception:   # (only at import time, before the date helpers exist)
+    except Exception:
         today = rd = dt.date.today()
         nd = rd + dt.timedelta(days=1)
 
@@ -6953,15 +6370,10 @@ def panel_labels() -> dict:
 
 
 class SkipPanel(discord.ui.View):
-    """The buttons /panels (Skip panel) posts: anyone linked with /iam can skip themselves (asked first, privately)."""
 
     ALL = ("Morning", "Afternoon", "Both", "NextMorning", "NextAfternoon", "NextBoth")
 
     def __init__(self, sessions=ALL, labels: dict | None = None):
-        """sessions = which buttons it shows (the bot always listens for all of them, so a panel with just
-        'Skip Morning' still works after a restart). 'Next...' = the next marching day (the dated tabs) - or, for a
-        panel made for one day, that day (labels then come from day_labels).
-        The labels say which day they're for (panel_labels) - the bot keeps posted panels' labels current."""
         super().__init__(timeout=None)
         labels = {**panel_labels(), **(labels or {})}
         for sess, style in (("Morning", discord.ButtonStyle.primary), ("Afternoon", discord.ButtonStyle.primary),
@@ -6979,7 +6391,6 @@ class SkipPanel(discord.ui.View):
     def _press(sess):
         async def run(inter: discord.Interaction):
             if sess.startswith("Next"):
-                # a panel made for one day stays that day's until it closes (6:50 AM that morning)
                 p = next((x for x in panel_registry() if x.get("message") == getattr(inter.message, "id", None)), {})
                 day = dt.date.fromisoformat(p["day"]) if p.get("day") else None
                 return await ask_skip_next(inter, sess[4:], day)
@@ -6988,19 +6399,15 @@ class SkipPanel(discord.ui.View):
 
 
 def day_labels(day: dt.date) -> dict:
-    """The 'Next...' buttons of a panel made for one day: 'Skip Thursday Morning', and on the day itself
-    'Skip today Morning'."""
     w = "today" if day == dt.datetime.now(TZ).date() else day.strftime("%A")
     return {"NextMorning": f"Skip {w} Morning", "NextAfternoon": f"Skip {w} Afternoon", "NextBoth": f"Skip both {w}"}
 
 
 class MeButtons(discord.ui.View):
-    """Under /me: set your Status (a form). (Skipping is on the Skip panel.)"""
 
     def __init__(self, owner: int, name: str):
         super().__init__(timeout=900)
         self.owner, self.name = owner, name
-        # (no skip buttons here any more - skipping is done with the Skip panel, which always names the day)
         st = discord.ui.Button(label="Set Status (AFI, Waiver…)", style=discord.ButtonStyle.secondary)
         st.callback = self._status
         self.add_item(st)
@@ -7019,15 +6426,14 @@ class MeButtons(discord.ui.View):
 
 
 def find_channel(guild, name: str):
-    """A text channel by name, ignoring decorations ('┆accountability-issues')."""
     want = key(name)
     return next((c for c in guild.text_channels if key(c.name) == want), None) or \
         next((c for c in guild.text_channels if want in key(c.name)), None)
 
 
-NOTICE_CHANNEL = os.getenv("NOTICE_CHANNEL", "accountability-issues").strip()   # skip panel + private notices
-NOTICE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notices.json")   # who was told what, when
-NOTICE_EVERY_DAYS = 7   # the same reminder at most once a week per person
+NOTICE_CHANNEL = os.getenv("NOTICE_CHANNEL", "accountability-issues").strip()
+NOTICE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "notices.json")
+NOTICE_EVERY_DAYS = 7
 
 
 def _notices() -> dict:
@@ -7044,8 +6450,6 @@ def _save_notices(d: dict):
 
 
 async def private_notice(guild, uid: int, kind: str, text: str) -> bool:
-    """Tells one person something in their own PRIVATE thread under #accountability-issues - only they (and
-    admins) can see it, no new public channel. Once a week at most per kind. Returns True if sent."""
     d = _notices()
     today = dt.datetime.now(TZ).date()
     last = d.get(f"{kind}:{uid}")
@@ -7079,7 +6483,6 @@ DM_CLOSED_TEXT = ("📭 The bot tried to DM you your SuperFlight spot, but Disco
 
 
 async def nudge_dms_closed(uids: list):
-    """After a push: the people it couldn't DM hear why, privately (once a week at most)."""
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else (client.guilds[0] if client.guilds else None)
     told = []
     for uid in uids:
@@ -7095,13 +6498,9 @@ async def nudge_dms_closed(uids: list):
 
 
 def unlinked_matches(guild, lays: dict) -> tuple:
-    """Roster people who haven't run /iam -> ({member id: roster name} when exactly ONE server member's name /
-    nickname matches them (e.g. 'AB Brown, Ethan' -> Brown), {roster name: [possible members]} when it's none
-    or several). A member is never a match if their account is linked to anyone now, was ever linked to a
-    different roster name, or was already reminded as someone else."""
     links = load_links()
     linked_names = {key(n) for _, i, _, n in links if i}
-    hist = record_links(links)   # (also catches links made on the sheet by hand)
+    hist = record_links(links)
     reminded_as = {k.split(":", 1)[1]: v for k, v in _notices().items() if k.startswith("linkname:")}
     roster = {key(m["name"]): m["name"] for lay in lays.values() for m in lay.roster if m["name"]}
     candidates = [m for m in guild.members if not m.bot and str(m.id) not in {str(i) for _, i, _, _ in links if i}]
@@ -7116,7 +6515,6 @@ def unlinked_matches(guild, lays: dict) -> tuple:
             if k in words or (len(k) >= 5 and k in "".join(key(dn or "") for dn in names)):
                 hits.append(m)
         hits = list({m.id: m for m in hits}.values())
-        # was this account ever linked to someone else / reminded as someone else? then it isn't safe to @ it
         safe = [m for m in hits if all(key(x) == k for x in hist.get(str(m.id), []))
                 and key(reminded_as.get(str(m.id), n)) == k]
         if len(hits) == 1 and len(safe) == 1:
@@ -7126,13 +6524,11 @@ def unlinked_matches(guild, lays: dict) -> tuple:
     return found, unsure
 
 
-UNLINKED_ROLE = os.getenv("UNLINKED_ROLE", "Not Linked").strip()        # every member who hasn't run /iam
-UNLINKED_CHANNEL = os.getenv("UNLINKED_CHANNEL", "┆not-linked").strip()  # only that role can see it
+UNLINKED_ROLE = os.getenv("UNLINKED_ROLE", "Not Linked").strip()
+UNLINKED_CHANNEL = os.getenv("UNLINKED_CHANNEL", "┆not-linked").strip()
 
 
 async def ensure_unlinked_space(guild):
-    """(role, channel): the 'Not Linked' role and the channel only it can see, right under
-    #accountability-issues. Made the first time; afterwards just found."""
     role = discord.utils.get(guild.roles, name=UNLINKED_ROLE)
     if role is None:
         role = await guild.create_role(name=UNLINKED_ROLE, permissions=discord.Permissions.none(), hoist=False,
@@ -7169,8 +6565,6 @@ def unlinked_text(names: list) -> str:
 
 
 async def sync_unlinked(guild) -> int:
-    """Keeps the 'Not Linked' role on exactly the members who aren't linked, and the channel's one message
-    listing the unlinked roster names. Returns how many roles it changed."""
     role, ch = await ensure_unlinked_space(guild)
     links = await asyncio.to_thread(load_links)
     linked_ids = {str(i) for _, i, _, _ in links if i}
@@ -7211,9 +6605,6 @@ async def sync_unlinked(guild) -> int:
 
 
 async def tell_admins_unmatched(unsure: dict):
-    """Roster people the bot can't safely @ (no server member matches, or more than one could be them): the
-    admins get the list in the log channel - once a week, or sooner when someone new is added to it - with
-    the /link command to fix each one by hand."""
     if not unsure:
         return
     d = _notices()
@@ -7235,9 +6626,6 @@ async def tell_admins_unmatched(unsure: dict):
 
 
 async def remind_unlinked_loop():
-    """Every 6 hours: roster people who never ran /iam (so they get no push DM and no @Marching role) get a
-    private reminder - only when the bot is sure which Discord account is theirs. Once a week at most.
-    Anyone it can't match safely goes on a list for the admins instead (tell_admins_unmatched)."""
     await asyncio.sleep(600)
     while True:
         try:
@@ -7253,7 +6641,7 @@ async def remind_unlinked_loop():
                             "takes 10 seconds). Not you? Just ignore this.")):
                         told.append(n)
                         d = _notices()
-                        d[f"linkname:{uid}"] = n   # this account is now 'reminded as' n - never @'d as anyone else
+                        d[f"linkname:{uid}"] = n
                         _save_notices(d)
                 if told:
                     await log_change(f"👋 Reminded privately to run /iam: {', '.join(told)}")
@@ -7266,24 +6654,17 @@ async def remind_unlinked_loop():
 
 
 def position_only(data, tt: TrainerTab, positions: dict, sess: str) -> set:
-    """Keys of people on this session's Positions tab but not its Priority list: they only march in their
-    position (Guide / MID...), so nothing auto-fills them into a flight's Command / Shadow row."""
     _, listed = priority_rank({s: lay for s, (_, lay) in data.items()}, tt, positions)[sess]
     return {key(n) for names in positions.get(sess, {}).values() for n in names} - listed
 
 
 def mid_pull(lay: Layout, pos: str, certs: Certs, used: set, blocked, tt=None, rank=None, keep_min: bool = False):
-    """Someone certified for `pos` sitting in a MID / Mini Mid / MEGA MID regular spot (not a training spot, not
-    skipping...) who can move up into a flight row. The LOWEST level goes first (rank = the Priority tab's own
-    rank, lower = higher rope - so the highest ropes stay in MID); a box that would drop below its Morning minimum
-    only if nothing else (never with keep_min). Same level: the box with the most to spare, MID before Mini Mid.
-    A trainer whose trainee is in a MID box with them stays. Returns (member, box spot, box name, note) or None."""
     mins = mid_mins(lay.session or "")
     counts = {}
     for grp in lay.groups:
         counts[grp["name"]] = counts.get(grp["name"], 0) + sum(1 for g in grp["slots"] if g["name"])
     in_boxes = {key(g["name"]) for grp in lay.groups for g in grp["slots"] if g["name"]}
-    stay = keep_put_keys(lay)   # (the Drill Master / Vice always march MID - never moved up out of it)
+    stay = keep_put_keys(lay)
     best = []
     for grp in lay.groups:
         if grp["name"] not in MID_GROUPS:
@@ -7301,13 +6682,12 @@ def mid_pull(lay: Layout, pos: str, certs: Certs, used: set, blocked, tt=None, r
             spare = counts[grp["name"]] - mins.get(grp["name"], 0)
             if keep_min and spare <= 0:
                 continue
-            if counts[grp["name"]] - 1 < MID_FLOOR.get(grp["name"], 0):   # the hard floor: never, not even last
+            if counts[grp["name"]] - 1 < MID_FLOOR.get(grp["name"], 0):
                 continue
             level = rank(m["name"]) if rank else (0,)
             best.append((spare <= 0, level, -spare, grp["name"] != "MID", m["name"].lower(), m, g, grp["name"]))
     if not best:
         return None
-    # lowest level first (the biggest rank), then the rest in order: below-minimum boxes last of all
     best.sort(key=lambda t: (t[2], t[3], t[4]))
     best.sort(key=lambda t: t[1], reverse=True)
     best.sort(key=lambda t: t[0])
@@ -7318,9 +6698,6 @@ def mid_pull(lay: Layout, pos: str, certs: Certs, used: set, blocked, tt=None, r
 
 
 def standby_trainee(lay: Layout, blk, slot, blocked, used, certs: Certs, paired: set):
-    """Someone free who still needs this position's cert and has no trainer - they can fill a trainee's
-    spot next to the trainer for the day (the pairing on the Trainers tab doesn't change). Standby first,
-    then anyone else not slotted (Status Good, not skipping); own hall first, then the other hall."""
     taken = lay.assigned_keys() | used
     best = []
     for m in lay.roster:
@@ -7336,8 +6713,6 @@ def standby_trainee(lay: Layout, blk, slot, blocked, used, certs: Certs, paired:
 
 
 def open_trainers(lay: Layout, tt: TrainerTab, pos: str, exclude: set, house: str):
-    """Trainers sitting in a certified `pos` row whose training row next to them is open:
-    [(flight, trainer slot, open training slot, trainer name)], own hall first, max 3."""
     out = []
     for p in tt.rows:
         if key(p["trainer"]) in exclude:
@@ -7353,7 +6728,6 @@ def open_trainers(lay: Layout, tt: TrainerTab, pos: str, exclude: set, house: st
 
 
 async def place_trainee_with(inter, sess: str, trainee: str, trainer: str, pos: str):
-    """Puts a trainee in the open training row next to `trainer` for the day (pairing unchanged)."""
     async with write_lock:
         ws, lay = await asyncio.to_thread(load_tab, sess)
         hit = next(((f, s) for f, s in lay.slots_for(trainer) if s["pos"] == pos and not s["training"]), None)
@@ -7374,8 +6748,7 @@ async def place_trainee_with(inter, sess: str, trainee: str, trainer: str, pos: 
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-SESSION_OVER = {"Morning": dt.time(8, 30), "Afternoon": dt.time(18, 30)}   # a session that's happened can't be skipped
-# (Morning SuperFlight is done by 8:30 AM every day)
+SESSION_OVER = {"Morning": dt.time(8, 30), "Afternoon": dt.time(18, 30)}
 
 
 skip_day_choices = [app_commands.Choice(name="Today's roster", value="today"),
@@ -7384,8 +6757,6 @@ skip_day_choices = [app_commands.Choice(name="Today's roster", value="today"),
 
 async def do_skip_tomorrow(inter: discord.Interaction, name: str, session: app_commands.Choice[str] | None,
                            day: dt.date):
-    """/skip for the next marching day (its own tabs): who (yourself, or anyone for Trainers / Admin), then
-    skip_day_run for exactly that day."""
     await inter.response.defer(ephemeral=True)
     data = await asyncio.to_thread(load_all)
     who = await self_or_any(inter, roster_names(data), name, "/skip")
@@ -7412,11 +6783,10 @@ async def unavailable(inter: discord.Interaction, name: str | None = None,
         return await reply_now(inter, f"Only **{ADMIN_ROLE}** can excuse a late call-out, run it without `excused`.")
     if excused:
         _skip_excused.set(True)
-    nd_ = await asyncio.to_thread(next_roster_day)   # the next day's tabs (one sheet look - the form must open fast)
-    # the day a plain skip changes - as skip_day_for (weekend: Monday; once the next roster is posted: that day)
+    nd_ = await asyncio.to_thread(next_roster_day)
     rd_ = nd_ if nd_ and any([await posted_day(s) == nd_ for s in SESSIONS]) else \
         (next_day_date() if roster_is_past() else roster_day())
-    tomorrow = nd_ if nd_ and nd_ > rd_ else None    # (no separate 'tomorrow' once today's skip already goes there)
+    tomorrow = nd_ if nd_ and nd_ > rd_ else None
     if day and day.value == "tomorrow" and not tomorrow:
         return await reply_now(inter, f"A skip already goes on **{day_text(rd_)}**, that's the next roster. Leave "
                                       "the day blank (or pick Today's roster).")
@@ -7424,9 +6794,8 @@ async def unavailable(inter: discord.Interaction, name: str | None = None,
         if day and day.value == "tomorrow":
             return await do_skip_tomorrow(inter, name, session, tomorrow)
         return await do_skip(inter, name, session)
-    if True:   # form: who (filled in with the name typed, or you), which day, which session
+    if True:
         who_ = name or await my_name(inter)
-        # session: the one they're slotted in (both / neither = Both)
         where_ = await prefill(slotted_sessions, form_layouts(), who_, fallback=[]) if who_ and not session else []
         days = {f"Today's roster: {day_text(rd_)}": "today"}
         if tomorrow:
@@ -7461,9 +6830,6 @@ async def unavailable(inter: discord.Interaction, name: str | None = None,
 
 
 async def skip_day_for(sessions) -> dt.date:
-    """The day a /skip for these sessions will change - worked out exactly the way do_skip does (so the question
-    always names the day that's really changed): the next day's roster once it's posted (6:30 PM on), the next
-    marching day on the weekend, otherwise today's roster."""
     day0 = await asyncio.to_thread(next_roster_day)
     if day0 and any([await posted_day(s) == day0 for s in sessions]):
         return day0
@@ -7471,22 +6837,14 @@ async def skip_day_for(sessions) -> dt.date:
 
 
 async def do_skip(inter: discord.Interaction, name: str, session: app_commands.Choice[str]):
-    flight, fill = None, True   # every slot they hold, auto-filled
-    """Trainee out: their spot next to the trainer goes to someone on standby who needs training and has
-    no trainer (for the day), or stays open. Trainer out: their trainee comes out too (pairing unchanged)
-    and the bot offers to put the trainee with another trainer who has an open training row.
-    Both = Morning, then Afternoon. They're marked Skipping right away (Standby unticked), slotted or not,
-    and the log post @mentions the Superflight Admin role."""
+    flight, fill = None, True
     await inter.response.defer()
-    _skip_inter.set(inter)   # (a late call-out offers them 'ask to be excused')
+    _skip_inter.set(inter)
     sessions = which_sessions(session)
     data = await asyncio.to_thread(load_all)
     who = await self_or_any(inter, roster_names(data), name, "/skip")
     if not who:
         return
-    # the next day's roster already posted (from 6:30 PM, and the weekend once Monday's is up): a skip is for THAT
-    # roster - a late call-out, done exactly like one on today's (spot refilled, trainee kept with someone moved up
-    # from MID if needed, picture redrawn, #accountability-issues told, the moved-in tagged)
     day0 = await asyncio.to_thread(next_roster_day)
     late = [s for s in sessions if day0 and await posted_day(s) == day0]
     if late or roster_is_past():
@@ -7498,8 +6856,6 @@ async def do_skip(inter: discord.Interaction, name: str, session: app_commands.C
         rest = [s for s in sessions if s not in late]
         if not rest:
             return
-        # (the weekend, that day's roster not posted yet: just Skipping on the next day's tabs - the 6 PM auto-assign
-        # fills around them)
         async with write_lock:
             d, out, missing = await asyncio.to_thread(mark_next_day, who, rest)
         sessions = rest
@@ -7516,7 +6872,7 @@ async def do_skip(inter: discord.Interaction, name: str, session: app_commands.C
     logs = []
     now_ = dt.datetime.now(TZ)
     over = [s for s in sessions if roster_day(now_) == now_.date() and now_.time() >= SESSION_OVER[s]]
-    if over:   # that session already happened today - nothing to skip, refill or call a late call-out
+    if over:
         await inter.followup.send(f"ℹ️ Today's **{' and '.join(over)}** is already over, so nothing changed there"
                                   + (f", only the {' and '.join(s for s in sessions if s not in over)}."
                                      if len(over) < len(sessions) else "."), ephemeral=True)
@@ -7524,25 +6880,21 @@ async def do_skip(inter: discord.Interaction, name: str, session: app_commands.C
         if sess in over:
             continue
         await unavailable_in(inter, sess, who, flight, fill, logs)
-    if logs:   # (just logged - no admin ping)
+    if logs:
         await log_change("\n".join(t for t, _ in logs)[:1850] + f" · by {inter.user.display_name}{via()}")
 
 
 def guide_names(lists: dict, f) -> list:
-    """The Positions tab Guide list for this flight: Morning has one per hall (Dolan Guide / Thompson Guide),
-    the Afternoon one Guide list for everyone."""
     hall = (f["hall"] or "").strip().title()
     return lists.get(f"{hall} Guide") or lists.get("Guide", []) if hall else lists.get("Guide", [])
 
 
 def dated_all() -> dict:
-    """{session: (worksheet, layout)} of the next day's roster tabs ('Morning 11/17/2026')."""
     tabs = next_tabs()
     return {s: load_tab(tabs[s][0].title) for s in SESSIONS if s in tabs}
 
 
 async def posted_day(sess: str):
-    """The day of the roster picture last posted for this session (remembered, or found in #rosters), or None."""
     rec = posted_rosters().get(sess)
     if rec:
         return dt.date.fromisoformat(rec["day"])
@@ -7555,9 +6907,6 @@ async def posted_day(sess: str):
 
 async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: bool, logs: list | None = None,
                          dated: bool = False) -> bool:
-    """/skip for one session: out of every slot (filled), and Skipping ticked / Standby unticked. Returns True
-    if they're on that roster (and weren't skipped over). logs = add the log text there instead of posting it.
-    dated = on the next day's roster tabs (its roster was already posted - a late call-out for that day)."""
     offers, trainee_name, trainee_pos = [], None, None
     load_data = dated_all if dated else load_all
     async with write_lock:
@@ -7570,22 +6919,18 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
 
         def hall_guides(f):
             return {key(n) for n in guide_names(positions.get(sess, {}), f)}
-        # an open Guide spot can also take someone free with Guide 60s done (never the Drill Master / Vice or the
-        # Main Guide)
         g60_keep = keep_put_keys(lay)
         g60_free = await asyncio.to_thread(guide60_keys) - g60_keep
         pos_only = await asyncio.to_thread(position_only, data, tt, positions, sess)
         prio_ = (await asyncio.to_thread(priority_rank, {s: l for s, (_, l) in data.items()}, tt, positions))[sess][0]
-        level = getattr(prio_, "solo", prio_)   # (moving someone up from MID: the lowest level goes first)
+        level = getattr(prio_, "solo", prio_)
         m = lay.by_key.get(key(who))
         if not m:
             await inter.followup.send(f"**{who}** isn't on the {sess} roster.", ephemeral=True)
             return False
-        before = spots_by_person(lay)   # (a late call-out tags whoever this moves into a new spot)
+        before = spots_by_person(lay)
         day_shown = (await asyncio.to_thread(next_roster_day)) if dated else roster_day()
         title, warn = f"{date_line(lay)} · {day_text(day_shown)}" if day_shown else date_line(lay), ""
-        # in an eval (Eval Officer or being evaluated): that still counts as slotted - they come out of it
-        # (a free evaluator takes over, or the eval ends and its rows are refilled below)
         eval_lines, eval_open, eval_freed = [], set(), set()
         if not flight and any(eval_tag(s["name"]) for _, s in eval_spots(lay, m["name"])):
             pre_eval = {key(untag(x["name"])) for f_, _ in eval_spots(lay, m["name"]) for x in f_["slots"]
@@ -7597,7 +6942,6 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                 data = await asyncio.to_thread(load_data)
                 ws, lay = data[sess]
                 m = lay.by_key[key(who)]
-                # whoever the eval ending took out (the evaluee) is put back first by the refill below
                 eval_freed = {k for k in pre_eval if k in lay.by_key and not lay.slots_for(lay.by_key[k]["name"])
                               and not lay.group_slots_for(lay.by_key[k]["name"])}
         all_slots = lay.slots_for(m["name"])
@@ -7614,15 +6958,9 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             return False
         _, role, partner = tt.pair_of(m["name"])
         pm = lay.by_key.get(key(partner)) if partner else None
-        # trainer out -> their trainee comes out with them (who their trainer is doesn't change) - but a
-        # trainee in an eval stays in it
-        # only the trainee's spot NEXT TO the trainer (same flight, same row pair) - a trainee who's
-        # somewhere else today (a Guide spot, another flight with someone else) stays where they are
         trainee_slots = [(f, s) for f, s in lay.slots_for(pm["name"]) if s["pos"] in OTHER
                          and not eval_tag(s["name"]) and any(tf is f and ts["pos"] == s["pos"] for tf, ts in slots)
                          ] if role == "trainer" and pm and slots else []
-        # never auto-pick someone who has a trainer/trainee - it would split their pair (unless their partner
-        # can't march this session - AFI, skipping, not on this roster - then they're free on their own)
         def can_go(n):
             x = lay.by_key.get(key(n or "-"))
             return bool(x) and not cant_march(x, blocked)
@@ -7630,10 +6968,7 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                   for x in (p["trainer"], p["trainee"])}
         used = {key(m["name"])} | ({key(pm["name"])} if pm else set()) | paired
         changes, lines, subs = [], list(eval_lines), []
-        # trainer out, their trainee next to them: the trainee STAYS and someone certified takes the trainer's row -
-        # someone free first, otherwise a certified person moved up out of a MID box. Only when nobody certified
-        # can be found does the trainee come out with them (below).
-        keep = {}   # id(trainer's slot) -> (member, status, why, MID box spot they leave or None)
+        keep = {}
         beside = lambda f, s: any(tf is f and ts["pos"] == s["pos"] for tf, ts in trainee_slots)
         if fill and trainee_slots:
             mine = [(f, s) for f, s in slots if s["pos"] in OTHER and beside(f, s)]
@@ -7655,15 +6990,11 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                                  if not any(f is tf and s["pos"] == ts["pos"] for f, s in mine)]
             else:
                 keep = {}
-                # nobody free and nobody from MID: if someone certified marches in a flight BEHIND them, the
-                # trainee stays - the gap-closer below moves that person up next to them (the hole goes to the back)
                 if mine and all(back_donor(lay, f, s["pos"], certs_) for f, s in mine):
                     trainee_slots = [(tf, ts) for tf, ts in trainee_slots
                                      if not any(f is tf and s["pos"] == ts["pos"] for f, s in mine)]
         freed = slots + trainee_slots
         gone = {(s["row"], s["name_col"]) for _, s in freed}
-        # eval priority: if freeing these opens a whole Command/Shadow pair, a Ready For Eval person
-        # with a free evaluator gets it before anyone from standby / extras
         eval_ch, eval_lines = [], []
         if fill and freed:
             _, et = await asyncio.to_thread(load_evals)
@@ -7677,7 +7008,7 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             if (s["row"], s["name_col"]) in for_eval:
                 lines.append(f"**{where(f, s)}:** {m['name']} unavailable → used for an eval ⬇️")
                 continue
-            if id(s) in keep:   # trainer's row: someone certified takes it, the trainee stays
+            if id(s) in keep:
                 sub, _, why, box = keep[id(s)]
                 used.add(key(sub["name"]))
                 subs.append(sub["name"])
@@ -7693,8 +7024,6 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                              f"trainee **{pm['name']}** stays and trains with them today 🎓")
                 continue
             if role == "trainee" and s["pos"] in OTHER and s["training"]:
-                # a trainee's spot next to their trainer: only someone free who needs training and has no
-                # trainer of their own takes it (for the day, standby first); otherwise it stays open
                 sub = standby_trainee(lay, f, s, blocked, used | pos_only, certs_, paired) if fill else None
                 if not sub:
                     changes.append((s["row"], s["name_col"], s["name"], ""))
@@ -7712,10 +7041,8 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                              f"{'standby' if sub['standby'] else 'extras'} ({certs_.label(sub['name'])}, no trainer"
                              f"{cross}) trains with **{partner}** today 🎓")
                 continue
-            # position-only people (Positions tab, not the Priority tab) never march in a flight - except a
-            # Guide slot for someone on the Guide list
             skip = used | (pos_only - hall_guides(f) if s["pos"] == "Guide" else pos_only)
-            if s["pos"] == "Guide":   # someone on the other hall's Guide list is kept for that hall's Guide spots
+            if s["pos"] == "Guide":
                 skip = skip | ({key(n) for p, names in positions.get(sess, {}).items() if "Guide" in p
                                 for n in names} - hall_guides(f)) | g60_keep
             gfull = s["pos"] == "Guide" and real_guides_full(lay, positions.get(sess, {}), f, s)
@@ -7723,21 +7050,17 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             picks = find_replacements(lay, f, s, blocked, skip - (gits - used - g60_keep) if gfull else skip, certs_,
                                       gits if gfull else
                                       hall_guides(f) | (g60_free if s["pos"] == "Guide" else set())) if fill else []
-            if gfull:   # 2 real Guides on this roster already: only someone on the Guide in Training list
+            if gfull:
                 picks = [p for p in picks if key(p[0]["name"]) in gits]
                 picks.sort(key=lambda p: bool(f["hall"] and p[0]["house"]
                                               and p[0]["house"].lower() != f["hall"].lower()))
-            elif s["pos"] == "Guide" and picks:   # (the hall's own Guide list before Guide 60s people)
-                if is_lead_flight(lay, f):   # (Guide in Training never guides a first flight)
+            elif s["pos"] == "Guide" and picks:
+                if is_lead_flight(lay, f):
                     picks = [p for p in picks if key(p[0]["name"]) not in gits]
                 picks.sort(key=lambda p: key(p[0]["name"]) not in hall_guides(f))
-            # one certified person per row pair: a trainee only next to someone certified, and next to someone
-            # certified only a trainee (nobody uncertified free = the certified person marches alone)
             need = pair_needs(f, s, certs_, gone)
             picks = pair_picks(picks, need)
             if not picks and fill and need == "cert":
-                # nobody free fits a row that needs someone certified: someone moves up out of a MID box (lowest
-                # level first) - only after everyone free was tried
                 mp = mid_pull(lay, s["pos"], certs_, used | pos_only | {key(m["name"])}, blocked, tt, rank=level)
                 if mp:
                     sub, box, gname, note = mp
@@ -7758,7 +7081,7 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             used.add(key(sub["name"]))
             subs.append(sub["name"])
             changes.append((s["row"], s["name_col"], s["name"], sub["name"]))
-            changes += [(r, c, cell(lay.grid, r, c), "") for r, c in lay.reserve_spots(sub["name"])]  # out of the box
+            changes += [(r, c, cell(lay.grid, r, c), "") for r, c in lay.reserve_spots(sub["name"])]
             new_training = status != "cert"
             if s["pos"] in OTHER and new_training != s["training"]:
                 changes.append((s["row"], s["train_col"], s["train_raw"] or "FALSE", new_training))
@@ -7786,7 +7109,6 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             offers = open_trainers(lay, tt, trainee_pos, {key(m["name"]), key(pm["name"])}, pm["house"])
             if not offers:
                 lines.append(f"🤝 No other trainer has an open {trainee_pos} training spot for {pm['name']} right now.")
-        # out of their MID / Mini Mid / MEGA MID spot (spot left open) and out of the Standby box too
         gch, glabels = group_clears(lay, m["name"]) if not flight else ([], [])
         box_cells = lay.reserve_spots(m["name"]) if not flight else []
         changes += gch + [(r, c, cell(lay.grid, r, c), "") for r, c in box_cells]
@@ -7800,16 +7122,12 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             [lab for lab in lay.side_for(m["name"]) if lab not in glabels and lab not in reserve_labels]
         if others:
             lines.append(f"ℹ️ Also listed in {', '.join(others)}, not changed")
-        # Skipping ticked, Standby unticked - right away, slotted or not
         box = [(m["row"], lay.cols[k], m[k], v) for k, v in (("skip", True), ("standby", False))
                if k in lay.cols and bool(m[k]) != v]
         changes += box
         lines.append("☑️ Marked **Skipping**" + ("" if box else " (already)"))
         if changes:
             await asyncio.to_thread(safe_write, ws, lay, changes)
-        # rows still open in the flights they left (nobody free fit, or their trainee came out with them):
-        # filled again like /autoassign would - a pair, single people, or someone stretched over from a
-        # training row (e.g. an S-only trainee training Command moves over to train their trainee on Shadow)
         if fill and (freed or eval_open):
             ws2, lay2, ch2, rep2 = await asyncio.to_thread(
                 refill_plan, sess, {(f["flight"], f["hall"]) for f, _ in freed} | eval_open,
@@ -7818,9 +7136,7 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
                 await asyncio.to_thread(safe_write, ws2, lay2, ch2)
                 lines += [f"🔁 {x}" for x in rep2["pairs"] + rep2["filled"]]
                 if pm and lay2.slots_for(pm["name"]):
-                    offers = []   # their trainee is marching again - no need to ask
-        # the MID floor (MID 2 / Mini Mid 2 / MEGA MID 4): a MID box this left short is filled again right away -
-        # someone free, then Standby, then someone moved out of a flight row (lowest level first)
+                    offers = []
         if fill:
             def floor_plan():
                 d3 = dated_all() if dated else load_all()
@@ -7836,7 +7152,7 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
             if ch3:
                 await asyncio.to_thread(safe_write, ws3, lay3, ch3)
             lines += [f"🟨 {x}" for x in l3]
-            try:   # nobody free for a spot: the hole goes to the back of the formation, not the front
+            try:
                 lines += [f"↪️ {x}" for x in await asyncio.to_thread(close_gaps, sess, dated)]
             except Exception as e:
                 print("close gaps (call-out):", repr(e))
@@ -7845,18 +7161,16 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
         lines.insert(0, f"{m['name']} wasn't in a flight slot.")
     msg = f"🚫 **{title}**: {m['name']} skipping\n" + "\n".join(lines)
     await inter.followup.send((msg + warn)[:2000])
-    # the log channel gets one short line - the person who skipped sees the details above
     was_slotted = bool(slots) or bool(eval_lines) or bool(lay.group_slots_for(m["name"]))
     left_open = any("left open" in x for x in lines)
     outcome = ("spot left open" if left_open else "filled") if was_slotted else "wasn't slotted"
     short = (f"🚫 **{untag(m['name'])}** is skipping **{sess}**"
              + (f" ({day_shown.month}/{day_shown.day})" if day_shown else "") + f": {outcome}")
-    if logs is not None:   # (text, were they slotted?) - an eval counts as slotted
+    if logs is not None:
         logs.append((short, was_slotted))
     else:
-        await log_change(f"{short} · by {inter.user.display_name}")   # (no admin ping - just logged)
-    try:   # the roster was already posted: a late call-out (accountability chat, picture redrawn, moved-in tagged) -
-        # only if they actually had a spot on it (someone not marching that day isn't calling out of anything)
+        await log_change(f"{short} · by {inter.user.display_name}")
+    try:
         day_of = await asyncio.to_thread(next_roster_day) if dated else roster_day()
         if key(untag(m["name"])) in before:
             await late_callout(sess, day_of, m["name"], before)
@@ -7864,17 +7178,15 @@ async def unavailable_in(inter, sess: str, who: str, flight: str | None, fill: b
         await alert("Late call-out update failed", e)
 
     runner = inter.user.id
-    if offers:  # another trainer can take the trainee for the day - a Trainer answers
+    if offers:
         def put_with(trainer):
             async def go(i):
                 await place_trainee_with(i, sess, trainee_name, trainer, trainee_pos)
             return go
         buttons = [(f"Put with {o[3]}", discord.ButtonStyle.success, put_with(o[3])) for o in offers]
         buttons.append(("No, leave them out", discord.ButtonStyle.secondary, None))
-        # @mention the trainers who've linked their account with /iam - they can answer too
         ids = {o[3]: await asyncio.to_thread(linked_user, o[3]) for o in offers}
         asked = {i for i in ids.values() if i}
-        # posted in the channel (not private): the trainers it @mentions have to see it to answer
         send = inter.channel.send if inter.channel else inter.followup.send
         await send(
             f"🤝 {trainee_name}'s trainer is out. Can **{trainee_name}** go with one of these trainers today? "
@@ -7906,19 +7218,15 @@ def person_warnings(m, blk, lay, blocked, skip_slots=(), skip_cells=()):
 
 
 def evaluator_free(lay: Layout, name: str, blocked) -> bool:
-    """Same rule as the Evaluators boxes on the sheet (evaluator_formula): on this roster, Status Good,
-    not Skipping, not already an Eval Officer, and not marching (flight slot or MID / Mini Mid / MEGA)."""
     m = lay.by_key.get(key(name))
     if not m or m["away"] or m["skip"] or key(name) in blocked:
         return False
     if any(s["pos"] in FILLABLE or s["pos"] == EVAL_OFFICER for _, s in lay.slots_for(name)):
-        return False  # marching, or already evaluating (tagged [Eval Officer] in a slot, or an old-style row)
+        return False
     return not lay.group_slots_for(name)
 
 
 def eval_pairs(lay: Layout, pos: str, empty=frozenset()):
-    """(flight, certified row, training row) for every flight whose two `pos` rows are both open.
-    `empty` = cells about to be cleared, counted as open."""
     out = []
     for f in lay.flights:
         rows = [s for s in f["slots"] if s["pos"] == pos][:2]
@@ -7929,7 +7237,6 @@ def eval_pairs(lay: Layout, pos: str, empty=frozenset()):
 
 
 def reevals(et, pos: str) -> set:
-    """Keys of people on the Ready For Eval `pos` list for a re-eval (they already have that cert)."""
     return {key(v[0]) for _, v in et.entries.get(pos, []) if is_reeval(v)}
 
 
@@ -7937,7 +7244,6 @@ EVAL_PRIORITY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "e
 
 
 def eval_priority() -> set:
-    """Roster keys of the Priority evaluators (set on the website's Evaluator priority page)."""
     try:
         with open(EVAL_PRIORITY_FILE, encoding="utf-8") as fh:
             return set(json.load(fh))
@@ -7951,9 +7257,6 @@ def save_eval_priority(keys) -> None:
 
 
 def evaluator_order(et: "EvalTab", lay: "Layout | None" = None) -> list:
-    """Who's asked first for an eval: the Priority evaluators, in the Evaluators list's order - then everyone else in
-    a random order. The random order is the same all day for a roster (so a preview and the auto-assign that follows
-    it pick the same people), and different from day to day."""
     import random
     pri = eval_priority()
     evs = [v for _, v in et.evaluators]
@@ -7966,29 +7269,18 @@ def evaluator_order(et: "EvalTab", lay: "Layout | None" = None) -> list:
 
 def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozenset(), flights=None,
                only=None, exclude=frozenset(), pull=False):
-    """Who gets an eval slot right now. For each Ready For Eval person (in list order), if a flight has
-    both rows of that position open and an evaluator is free (green), they go in the certified row as
-    'Name [Comm Eval]' / 'Name [Shad Eval]' and the evaluator in the other row as 'Name [Eval Officer]'
-    (the tag sits where their rope tag normally is; /endeval takes them both out).
-    Only people who aren't already slotted (flight or MID box) - an eval never pulls someone out of a spot.
-    Own hall first, then the other hall. only=(name, position) tries just that person.
-    pull=True (the refill - fill_holes): no evaluator free -> one who's marching is taken out of their spot for it
-    (a MID box first, then a flight row; never the Main Guide). Evals beat a trainee being with their trainer: the
-    trainee stays, and the row the trainer left is refilled with someone certified .
-    Returns (changes, reply lines)."""
     changes, lines, used = [], [], {key(x) for x in exclude}
-    if lay.session in SESSIONS:   # today's tabs: an eval ended today is done - never slotted again today
+    if lay.session in SESSIONS:
         used |= evals_ended_today()
     evaluators = evaluator_order(et, lay)
     presets_ = eval_presets_for_planning()
-    trainer_of = trainer_map()   # never evaluate your own trainee
-    planned = []   # [{evaluee key, evaluator key, idx of the officer cell in changes, f, pos, line idx}]
-    # flights that already have an eval going - a second eval goes in another flight if one is open
+    trainer_of = trainer_map()
+    planned = []
     with_eval = {id(f) for f in lay.flights for s in f["slots"] if s["name"] and (s["row"], s["name_col"]) not in empty
                  and (s["pos"] in EVAL_ROWS or eval_tag(s["name"]))}
     for pos in OTHER:
         pairs = [p for p in eval_pairs(lay, pos, empty) if flights is None or any(p[0] is f for f in flights)]
-        if lay.session.startswith("Afternoon"):   # (Afternoon evals: Alpha..Foxtrot - next-day tab too)
+        if lay.session.startswith("Afternoon"):
             last = PHONETIC.index(AFTERNOON_EVAL_LAST)
             pairs = [p for p in pairs if p[0]["flight"].strip().lower() in PHONETIC[:last + 1]]
         if only:
@@ -8002,19 +7294,18 @@ def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozen
             if not m or key(m["name"]) in used or cant_march(m, blocked):
                 continue
             if pos in certs.explicit.get(key(m["name"]), set()) and key(m["name"]) not in reevals(et, pos):
-                continue   # already has it (a re-eval, marked on Ready For Eval, still goes ahead)
+                continue
             if any(s["pos"] in EVAL_ROWS or eval_tag(s["name"]) for _, s in lay.slots_for(m["name"])):
-                continue  # already in an eval
+                continue
             if any(s["pos"] in FILLABLE and (s["row"], s["name_col"]) not in empty for _, s in lay.slots_for(m["name"])) \
                     or lay.group_slots_for(m["name"]):
-                continue  # already slotted to march - an eval never pulls someone out of their spot
+                continue
             home = m["house"].lower()
-            # own hall first, then a flight with no eval in it yet (front to back otherwise)
             pairs.sort(key=lambda p: (bool(p[0]["hall"]) and p[0]["hall"].lower() != home, id(p[0]) in with_eval))
             f, cert, other = pairs[0]
-            pre = presets_.get(key(m["name"]))   # an evaluator set ahead with /set for this person
+            pre = presets_.get(key(m["name"]))
             pev = lay.by_key.get(key(pre["evaluator"])) if pre else None
-            own = trainer_of.get(key(untag(m["name"])))   # their trainer (Trainers tab) - never their evaluator
+            own = trainer_of.get(key(untag(m["name"])))
             if pev and own and key(untag(pev["name"])) == own:
                 lines.append(f"📝 {m['name']}'s preset evaluator **{pev['name']}** is their own trainer, another "
                              "evaluator is used instead.")
@@ -8037,7 +7328,7 @@ def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozen
                         and not any(s["pos"] in EVAL_ROWS or eval_tag(s["name"]) or s["pos"] == EVAL_OFFICER
                                     for _, s in lay.slots_for(e))
                         and (any(s["pos"] in FILLABLE for _, s in lay.slots_for(e)) or lay.group_slots_for(e))]
-                busy.sort(key=lambda e: 0 if lay.group_slots_for(e) else 1)   # (a MID box first, then a flight row)
+                busy.sort(key=lambda e: 0 if lay.group_slots_for(e) else 1)
                 if busy:
                     e = busy[0]
                     held_e = [(ff, s) for ff, s in lay.slots_for(e) if s["pos"] in FILLABLE
@@ -8053,8 +7344,6 @@ def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozen
                 theirs = [e for e in free if key(untag(e)) == own]
                 free = [e for e in free if key(untag(e)) != own]
                 if not free and theirs:
-                    # only their own trainer is free: trade evaluators with an eval already planned - that eval's
-                    # evaluator takes this one, and their trainer evaluates the other person instead
                     t_name = lay.by_key[key(theirs[0])]["name"]
                     for pl in planned:
                         if pl["evaluator_k"] == own or trainer_of.get(pl["evaluee_k"]) == key(untag(t_name)):
@@ -8082,13 +7371,12 @@ def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozen
             used |= {key(m["name"]), key(ev)}
             changes += [
                 (cert["row"], cert["name_col"], cert["name"], eval_tagged(m["name"], EVAL_ROW[pos])),
-                (cert["row"], cert["train_col"], cert["train_raw"] or "FALSE", True),   # (the evaluee: In Training)
+                (cert["row"], cert["train_col"], cert["train_raw"] or "FALSE", True),
                 (other["row"], other["name_col"], other["name"], eval_tagged(ev, EVAL_OFFICER)),
                 (other["row"], other["train_col"], other["train_raw"] or "FALSE", False),
             ]
             planned.append({"evaluee": m["name"], "evaluee_k": key(untag(m["name"])), "evaluator": ev,
                             "evaluator_k": key(untag(ev)), "idx": len(changes) - 2, "line": len(lines)})
-            # one spot per person: they leave wherever they were
             held = [(ff, s) for ff, s in lay.slots_for(m["name"]) if s["pos"] in FILLABLE]
             changes += [(s["row"], s["name_col"], s["name"], "") for _, s in held
                         if (s["row"], s["name_col"]) not in empty]
@@ -8104,7 +7392,6 @@ def plan_evals(lay: Layout, et: "EvalTab", blocked, certs: "Certs", empty=frozen
 
 
 def trainer_map() -> dict:
-    """{trainee key: trainer key} from the Trainers tab (who trains whom right now)."""
     try:
         _, tt = load_trainers()
     except Exception:
@@ -8114,15 +7401,10 @@ def trainer_map() -> dict:
 
 
 def eval_spots(lay: Layout, name: str) -> list:
-    """[(flight, slot)] where this person is in an eval right now (being evaluated or Eval Officer)."""
     return [(f, s) for f, s in lay.slots_for(name) if s["name"] and (eval_tag(s["name"]) or s["pos"] in EVAL_ROWS)]
 
 
 def eval_out(lay: Layout, name: str, evaluators: list) -> tuple:
-    """/skip for someone in an eval: (changes, reply lines, {(flight, hall)} rows left open).
-    Their Eval Officer skipping -> the first free evaluator on the Evaluators list takes over (none free =
-    the eval ends). The person being evaluated skipping -> the eval ends (their preset stays - it didn't
-    happen). An ended eval leaves both rows open for the refill."""
     changes, lines, opened = [], [], set()
     for f, s in eval_spots(lay, name):
         pair = [x for x in f["slots"] if x["pos"] == s["pos"] and x["name"] and eval_tag(x["name"])]
@@ -8132,7 +7414,7 @@ def eval_out(lay: Layout, name: str, evaluators: list) -> tuple:
             busy = {key(name), key(evaluee["name"])} | {key(n) for n in evaluators if eval_spots(lay, n)}
             own = trainer_map().get(key(untag(evaluee["name"])))
             if own:
-                busy.add(own)   # (never their own trainer)
+                busy.add(own)
             sub = next((lay.by_key[key(v)]["name"] for v in evaluators if key(v) not in busy
                         and evaluator_free(lay, v, {})), None)
             if sub:
@@ -8151,8 +7433,6 @@ def eval_out(lay: Layout, name: str, evaluators: list) -> tuple:
 
 
 def in_eval_msg(lay: Layout, name: str) -> str:
-    """Why a command won't move this person ('' if they're not in an eval): moving one half of an eval
-    would leave the other half alone in the flight."""
     spots = eval_spots(lay, name)
     if not spots:
         return ""
@@ -8161,47 +7441,39 @@ def in_eval_msg(lay: Layout, name: str) -> str:
 
 
 def merge_changes(base: list, override: list) -> list:
-    """base + override, where override wins for any cell both touch."""
     cells = {(r, c) for r, c, _, _ in override}
     return [ch for ch in base if (ch[0], ch[1]) not in cells] + override
 
 
 def group_clears(lay: Layout, name: str, keep=None):
-    """(changes, labels) that empty every MID / Mini Mid / MEGA spot this person holds, except `keep`."""
     spots = [s for s in lay.group_slots_for(name) if s is not keep]
     return ([(s["row"], s["col"], s["name"], "") for s in spots],
             [s["group"] + (" (in training)" if s["training"] else "") for s in spots])
 
 
 def cant_march(m, blocked) -> str:
-    """Why this person shouldn't be marching, or '' if nothing says so."""
     why = []
     if key(m["name"]) in blocked:
         why.append(f"is on Unable to March ({blocked[key(m['name'])]})")
-    if m["away"] and key(m["name"]) not in blocked:  # Unable to March already says why
+    if m["away"] and key(m["name"]) not in blocked:
         why.append(f"is listed as {m['away']}")
     if m["skip"]:
         why.append("is marked Skipping")
     return " and ".join(why)
 
 
-# one /assign: a flight slot (Guide / Command / Shadow) or a Mini Mid / MID / MEGA MID spot
 assign_position_choices = [app_commands.Choice(name=p, value=p) for p in FILLABLE + ["Mini Mid", "MID", "MEGA MID"]]
 
 
 async def reply_now(inter, text: str):
-    """A private answer before the command has deferred (missing / wrong options)."""
     await inter.response.send_message(text, ephemeral=True)
 
 
 async def form_lays() -> dict:
-    """{session: Layout} for a form's dropdowns: the cache, or a quick read if it's empty (after a restart)."""
     return form_layouts() or await prefill(lambda: {s: l for s, (_, l) in recent_all().items()}, fallback={}) or {}
 
 
 def spot_options(lays: dict, groups: bool = True) -> dict:
-    """'Morning · Dolan · Alpha' / 'Morning · MID' -> (session, hall, flight, group) - the flights on the board
-    (and the MID boxes), for a form's Where? dropdown."""
     out = {}
     for sess in SESSIONS:
         lay = lays.get(sess)
@@ -8218,8 +7490,6 @@ def spot_options(lays: dict, groups: bool = True) -> dict:
 ASSIGN_EXTRA = ["Normal", "Training? ticked", "Training? not ticked", "Leave their trainer / trainee where they are"]
 
 
-# /assign and /unassign are switched OFF (removed from Discord, 11/12/2026): slots are filled by /autoassign and
-# /skip, and fixed by hand on the sheet. To bring one back, put its @tree.command(...) and @trainer_only lines back.
 async def assign(inter: discord.Interaction):
     spots = spot_options(await form_lays())
     if not spots:
@@ -8249,8 +7519,6 @@ async def assign_run(inter: discord.Interaction, spot: tuple, pos: str | None, n
 
 async def do_assign_group(inter, sess: str, group: str, name: str, ask_trainer: bool = True,
                           confirmed: bool = False):
-    """Puts someone in a MID / Mini Mid / MEGA spot. Anyone who isn't C&S goes in the group's
-    IN TRAINING spots (if it has any). If they're someone's trainee, offers to bring the trainer too."""
     async with write_lock:
         data = await asyncio.to_thread(load_all)
         _, tt = await asyncio.to_thread(load_trainers)
@@ -8273,11 +7541,11 @@ async def do_assign_group(inter, sess: str, group: str, name: str, ask_trainer: 
             return await ask_confirm(inter, f"⚠️ **{m['name']}** {why}.\nAre you sure they're able to march "
                                             f"{sess} in {group}?", go)
         trainee = certs_.label(m["name"]) != "C&S"
-        if grp["name"] in MID_GROUPS and not can_mid(m):   # ropes only march MID / Mini Mid / MEGA MID
+        if grp["name"] in MID_GROUPS and not can_mid(m):
             return await inter.followup.send(
                 f"{title}: only **ropes** march {grp['name']}: **{m['name']}** doesn't have a rope "
                 f"({m['role'] or 'no role'}). Nothing changed.", ephemeral=True)
-        if trainee and grp["name"] in MID_GROUPS:   # MID + Mini Mid: at most 2 trainees, one cert preferred
+        if trainee and grp["name"] in MID_GROUPS:
             others = [s["name"] for g in lay.groups if g["name"] in MID_GROUPS for s in g["slots"]
                       if s["name"] and key(s["name"]) != key(m["name"]) and certs_.label(s["name"]) != "C&S"]
             if len(others) >= MID_TRAINEE_MAX:
@@ -8316,7 +7584,6 @@ async def do_assign_group(inter, sess: str, group: str, name: str, ask_trainer: 
         others = [where(f, s) for f, s in lay.slots_for(m["name"]) if s["pos"] not in FILLABLE]
         if others:
             msg += f"\n⚠️ Also in {', '.join(others)}."
-        # trainee -> offer to bring their trainer along, if there's room for them
         _, role, partner = tt.pair_of(m["name"])
         ask = None
         if ask_trainer and role == "trainee":
@@ -8344,7 +7611,6 @@ async def do_assign_group(inter, sess: str, group: str, name: str, ask_trainer: 
 
 async def do_assign(inter, sess: str, hall: str, flight: str, pos: str, name: str,
                     training: bool | None, keep_pair: bool, confirmed: bool = False):
-    """The interaction is already answered (deferred, or a confirm button) - reply with followup."""
     async with write_lock:
         data = await asyncio.to_thread(load_all)
         _, tt = await asyncio.to_thread(load_trainers)
@@ -8372,7 +7638,6 @@ async def do_assign(inter, sess: str, hall: str, flight: str, pos: str, name: st
             return await ask_confirm(inter, f"⚠️ **{m['name']}** {why}.\nAre you sure they're able to march "
                                             f"{sess} in Flight {blk['flight']}?", go)
 
-        # ---- trainer + trainee together
         _, role, partner = tt.pair_of(m["name"]) if keep_pair else (None, None, None)
         if partner and pos == "Guide":
             warn += f"\nℹ️ Guide slot. Placed without {partner}."
@@ -8395,9 +7660,9 @@ async def do_assign(inter, sess: str, hall: str, flight: str, pos: str, name: st
                     f"Flight {blk['flight']} needs 2 open **{pos}** slots to put trainer **{trainer['name']}** with "
                     f"trainee **{trainee['name']}**. Free one with /skip, or use `keep_pair: False`.",
                     ephemeral=True)
-            e_slot = next((s for s in usable if s["training"]), usable[-1])          # trainee: training row
+            e_slot = next((s for s in usable if s["training"]), usable[-1])
             t_slot = next((s for s in usable if s is not e_slot and not s["training"]),
-                          next(s for s in usable if s is not e_slot))                 # trainer: certified row
+                          next(s for s in usable if s is not e_slot))
             changes, moved = [], []
             for slot, person, train in ((t_slot, trainer, False), (e_slot, trainee, True)):
                 if key(slot["name"]) != key(person["name"]):
@@ -8425,7 +7690,6 @@ async def do_assign(inter, sess: str, hall: str, flight: str, pos: str, name: st
             await log_change(f"{msg}, by {inter.user.display_name}")
             return
 
-        # ---- single person (one slot per session: any slot they hold in either hall is cleared)
         held = [(f, s) for f, s in lay.slots_for(m["name"]) if s["pos"] in FILLABLE]
         gch, glabels = group_clears(lay, m["name"])
         warn += person_warnings(m, blk, lay, blocked, skip_slots=[s for _, s in held],
@@ -8454,7 +7718,7 @@ async def do_assign(inter, sess: str, hall: str, flight: str, pos: str, name: st
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-async def unassign(inter: discord.Interaction):   # switched off - see /assign above
+async def unassign(inter: discord.Interaction):
     spots = {f"{s}. Every slot they have": (s, "", "", None) for s in SESSIONS}
     spots.update(dict(list(spot_options(await form_lays(), groups=False).items())[:23]))
     await open_form(inter, "Clear someone's slot", [
@@ -8479,7 +7743,6 @@ async def do_unassign(inter, sess: str, name: str, hall: str | None, flight: str
         slots = [(f, s) for f, s in lay.slots_for(m["name"])
                  if s["pos"] in FILLABLE and flight_matches(f["flight"], flight)
                  and (not hall or in_hall(lay, f, hall))]
-        # no hall/flight given = clear everything, MID / Mini Mid / MEGA spots included
         gch, glabels = group_clears(lay, m["name"]) if not (hall or flight) else ([], [])
         if not slots and not gch:
             return await inter.followup.send(f"{title}: **{m['name']}** isn't in a flight slot" +
@@ -8488,7 +7751,6 @@ async def do_unassign(inter, sess: str, name: str, hall: str | None, flight: str
         if any(eval_tag(s["name"]) or s["pos"] in EVAL_ROWS for _, s in slots):
             return await inter.followup.send(in_eval_msg(lay, m["name"]), ephemeral=True)
         changes = [(s["row"], s["name_col"], s["name"], "") for _, s in slots] + gch
-        # a trainer's trainee comes out with them (from the training row next to them / the same group)
         _, tt = await asyncio.to_thread(load_trainers)
         _, role, partner = tt.pair_of(m["name"])
         with_trainee = []
@@ -8504,7 +7766,6 @@ async def do_unassign(inter, sess: str, name: str, hall: str | None, flight: str
             if out_of:
                 warn += f"\n🤝 Their trainee **{partner}** came out too ({', '.join(out_of)})"
         freed = slots + with_trainee
-        # eval priority: a freed slot that opens a whole Command/Shadow pair goes to a Ready For Eval person
         eval_lines = []
         if freed:
             _, et = await asyncio.to_thread(load_evals)
@@ -8518,23 +7779,19 @@ async def do_unassign(inter, sess: str, name: str, hall: str | None, flight: str
            + ", ".join([where(f, s) for f, s in slots] + glabels) + " (spot left open)")
     msg += "".join("\n" + line for line in eval_lines)
     await inter.followup.send(msg + warn)
-    await log_change(f"{msg}{warn}, by {inter.user.display_name}")   # (the log says if their trainee came out too)
+    await log_change(f"{msg}{warn}, by {inter.user.display_name}")
 
 
-EVALS_CHANNEL = os.getenv("EVALS_CHANNEL", "evals").strip()   # where /endeval posts the write-up
-RESULTS = {"Pass ✅": True, "Fail ❌": False, "Voided ⚪": None}   # Voided: no result - see finish_eval
+EVALS_CHANNEL = os.getenv("EVALS_CHANNEL", "evals").strip()
+RESULTS = {"Pass ✅": True, "Fail ❌": False, "Voided ⚪": None}
 
 
 def eval_end_changes(lay: Layout, name: str):
-    """Ending `name`'s eval on this tab: (changes, people, where) - the person evaluated and their Eval
-    Officer out of the flight (rows left open; old-style eval rows get their Command / Shadow label back).
-    ([], [], "") if they're not in an eval here."""
     in_eval = lambda s: s["name"] and (eval_tag(s["name"]) or s["pos"] in EVAL_ROWS)
     hit = next(((f, s) for f in lay.flights for s in f["slots"] if in_eval(s) and key(s["name"]) == key(name)), None)
     if not hit:
         return [], [], ""
     f, s = hit
-    # the pair: tagged slots of the same position (new style), or the flight's eval-labelled rows (old style)
     if eval_tag(s["name"]):
         pair = [x for x in f["slots"] if x["pos"] == s["pos"] and eval_tag(x["name"])]
     else:
@@ -8567,7 +7824,6 @@ DEMERITS_COMMAND = ["Sizing the flight incorrectly", "Calling the wrong command"
 AUTO_FAILS = ["Cut in/out of cadence", "3 or more different demerits", "3 or more of the same demerit",
               "Not sounding off / slurred / slow cadence",
               "Not at the proper position of attention / not keeping bearing"]
-# a typed demerit -> its kind (for the stats - the order matters: the first that matches wins)
 DEMERIT_KINDS = [
     (r"cut", "Cut cadence (auto fail)"), (r"sound(ing)?\s*off|slur|slow cadence", "Not sounding off (auto fail)"),
     (r"bearing", "Bearing (auto fail)"), (r"signal|arm", "Signal arm"), (r"prep", "Facing on the preparatory command"),
@@ -8588,8 +7844,6 @@ def demerit_kind(line: str) -> str:
 
 
 def eval_demerit_lines(full: str, name: str = "") -> list:
-    """The demerit lines of an eval post (the bot's write-up or a typed one) -> [(kind, times)]. The person's own
-    name, the header and the comments aren't demerits."""
     out = []
     nk = key(untag(name)) if name else ""
     in_comments = False
@@ -8612,9 +7866,6 @@ def eval_demerit_lines(full: str, name: str = "") -> list:
 
 def eval_writeup(name: str, pos: str, passed: bool, demerits: str, comments: str, count: int | None = None,
                  evaluator: str = "") -> str:
-    """The post for #evals, e.g. 'Trinh / Command Evaluation / 11/12/2026 / Evaluator: Smith / 2 demerits / ... /
-    Comments: ... / Pass ✅'. count = the number typed in the form (one line can be several demerits, 'Missed
-    cadence 2x'); None = one per line."""
     dl = [x.strip() for x in (demerits or "").splitlines() if x.strip()]
     n = count if count is not None else len(dl)
     head = f"{n} demerit{'s' if n != 1 else ''}" if n else "No demerits"
@@ -8629,7 +7880,6 @@ def eval_writeup(name: str, pos: str, passed: bool, demerits: str, comments: str
 
 
 def chunks(text: str, size: int = 2000) -> list:
-    """Splits a long post into Discord-sized messages, at line breaks (or spaces) where it can."""
     out = []
     while len(text) > size:
         cut = text.rfind("\n", 0, size)
@@ -8644,7 +7894,7 @@ def chunks(text: str, size: int = 2000) -> list:
 @evaluator_only
 async def endeval(inter: discord.Interaction):
     et = await fresh_evaltab()
-    listed = {}   # 'Name (Command)' -> (section, name) for everyone on Ready For Eval
+    listed = {}
     for sec, rows in (et.entries.items() if et else []):
         for _, vals in rows:
             if vals and vals[0].strip():
@@ -8653,8 +7903,6 @@ async def endeval(inter: discord.Interaction):
         return await inter.response.send_message(
             f"Nobody is on the {EVAL_TAB} list right now" + ("" if et else " (or I couldn't read it, try again)")
             + ". Put someone up with `/roster` → Evals.", ephemeral=True)
-    # The evaluator: filled in with whoever's ending it, changeable to anyone on the Evaluators list. (Who / Result /
-    # Evaluator are dropdowns in the private message - a form holds only 5 questions - then Next opens the form.)
     me_ = untag(await my_name(inter) or "")
     evs = list(dict.fromkeys(([me_] if me_ else []) + sorted({untag(v) for _, v in et.evaluators}, key=str.lower)))
     if not evs:
@@ -8682,9 +7930,6 @@ async def endeval(inter: discord.Interaction):
 
 async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: bool, demerits: str, comments: str,
                       count: str | None = None, evaluator: str = ""):
-    """/endeval submitted: eval out of the flight (both sessions), off Ready For Eval, the cert on a pass,
-    and the write-up posted in #evals. passed=None : Voided - out of the flight for today, but they stay on
-    Ready For Eval (and keep a preset evaluator), no cert change, and it doesn't count in anyone's eval stats."""
     void = passed is None
     num = re.search(r"\d+", count or "")
     if (count or "").strip() and not num:
@@ -8696,9 +7941,7 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
     async with write_lock:
         data = await asyncio.to_thread(load_all)
         n = next((lay.by_key[key(name)]["name"] for _, lay in data.values() if key(name) in lay.by_key), name)
-        mark_eval_ended(n)   # (today's refills never put this eval back, and no reminder for it)
-        # off Ready For Eval BEFORE the rows are refilled - otherwise the refill puts the same eval straight back
-        # (London's eval was ended at 8:28, the refill re-slotted it, and Trinh got the 1 PM reminder)
+        mark_eval_ended(n)
         ws_e, et = await asyncio.to_thread(load_evals)
         if void:
             lines.append(f"📝 Still on {EVAL_TAB} ({sec}), the eval was voided")
@@ -8706,9 +7949,9 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
             await asyncio.to_thread(safe_write, ws_e, et, et.remove(sec, n))
             lines.append(f"📝 Taken off {EVAL_TAB} ({sec})")
         if not void:
-            set_eval_preset(n, None)   # the eval happened - a preset evaluator for it is used up
+            set_eval_preset(n, None)
         _et_cache["t"] = 0
-        refill = []   # (session, dated) rosters still to come that now have holes - filled below
+        refill = []
         for sess, (ws, lay) in data.items():
             changes, people, at = eval_end_changes(lay, n)
             if changes:
@@ -8718,7 +7961,6 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
                              + (", their rows are filled again below" if ahead else " (rows left open)"))
                 if ahead:
                     refill.append((sess, False))
-        # the same eval planned on the next day's roster tabs comes out too (it's done) - and those rows are refilled
         for s_n, (ws_n, _d) in (await asyncio.to_thread(next_tabs)).items():
             ws_n, lay_n = await asyncio.to_thread(load_tab, ws_n.title)
             changes, people, at = eval_end_changes(lay_n, n)
@@ -8726,7 +7968,7 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
                 await asyncio.to_thread(safe_write, ws_n, lay_n, changes)
                 lines.append(f"🧹 {ws_n.title} · {at}: " + " and ".join(people) + " taken out, rows filled again below")
                 refill.append((s_n, True))
-        for sess, dated in refill:   # (a roster that hasn't happened yet stays full - no holes)
+        for sess, dated in refill:
             filled = await asyncio.to_thread(fill_holes, sess, dated)
             lines += [f"🔁 {sess}{' (next day)' if dated else ''}: {x}" for x in filled] or \
                 [f"ℹ️ {sess}{' (next day)' if dated else ''}: nobody free fits the open rows"]
@@ -8737,10 +7979,10 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
             finally:
                 grant_cert._by = ""
             lines.append(msg or f"ℹ️ No cert change: {err}")
-        elif not void:   # failed a RE-eval (they already had the cert): it's taken away - and comes back when they pass
+        elif not void:
             lines += await asyncio.to_thread(revoke_cert, n, sec, await asyncio.to_thread(load_all))
     post = eval_writeup(untag(n), sec, passed, demerits, comments, count, evaluator)
-    guild = inter.guild or (client.get_guild(int(GUILD_ID)) if GUILD_ID else None)   # (ended from a reminder DM)
+    guild = inter.guild or (client.get_guild(int(GUILD_ID)) if GUILD_ID else None)
     ch = find_channel(guild, EVALS_CHANNEL) if guild else None
     posted = False
     if ch:
@@ -8757,7 +7999,7 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
     for part in chunks(msg + "\n" + where_):
         await inter.followup.send(part)
     dm = await dm_eval_result(n, post)
-    for s_ in SESSIONS:   # the posted roster shows it (eval out, the cert / In Training box) - no new ping
+    for s_ in SESSIONS:
         try:
             if await posted_day(s_) in (roster_day(), await asyncio.to_thread(next_roster_day)):
                 await redraw_posted(s_)
@@ -8766,13 +8008,11 @@ async def finish_eval(inter: discord.Interaction, sec: str, name: str, passed: b
     await log_change(f"{msg}\n{dm}, by {inter.user.display_name}")
 
 
-EVAL_REMIND_AT = {"Morning": [dt.time(13, 0)], "Afternoon": [dt.time(17, 30)]}   # an eval still on the roster then
-# (a list per session, set on the website: Settings -> Bot timings & limits - one reminder per time)
+EVAL_REMIND_AT = {"Morning": [dt.time(13, 0)], "Afternoon": [dt.time(17, 30)]}
 EVAL_REMIND_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval_reminders.json")
 
 
 class EndEvalReminderButton(discord.ui.DynamicItem[discord.ui.Button], template=r"endevalremind"):
-    """On the reminder DM: opens the usual /endeval steps (Who / Result / Evaluator, then the form)."""
 
     def __init__(self):
         super().__init__(discord.ui.Button(label="End the eval", emoji="📝", style=discord.ButtonStyle.success,
@@ -8787,7 +8027,6 @@ class EndEvalReminderButton(discord.ui.DynamicItem[discord.ui.Button], template=
 
 
 def evals_on(lay: "Layout") -> list:
-    """[(flight, position, person being evaluated, Eval Officer or '')] on this tab right now."""
     out = []
     for f in lay.flights:
         for x in f["slots"]:
@@ -8804,7 +8043,6 @@ EVAL_ENDED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "eval
 
 
 def evals_ended_today() -> set:
-    """Roster keys of everyone whose eval was ended with /endeval today."""
     try:
         with open(EVAL_ENDED_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -8821,9 +8059,6 @@ def mark_eval_ended(name: str):
 
 
 async def eval_reminders():
-    """Every minute: an eval still on today's roster at a reminder time (EVAL_REMIND_AT, default 1 PM Morning / 5:30 PM
-    Afternoon) - /endeval wasn't run - gets its Eval Officer a DM with an End the eval button. Once per eval per time
-    (only the latest time that's passed, so a restart doesn't send a backlog)."""
     now = dt.datetime.now(TZ)
     today = now.date()
     if now.weekday() >= 5 or roster_day() != today:
@@ -8839,17 +8074,17 @@ async def eval_reminders():
     done = set(sent.get(today.isoformat(), []))
     data = await asyncio.to_thread(load_all)
     changed = False
-    posted = None   # people whose result is already in #evals today (typed by hand too) - read once, if needed
+    posted = None
     for sess, at in due.items():
         ended = evals_ended_today()
         for f, pos, who, off in evals_on(data[sess][1]):
             k = f"{sess}@{at:%H%M}:{key(who)}"
-            if k in done or key(who) in ended:   # (already ended with /endeval today - nothing to remind)
+            if k in done or key(who) in ended:
                 continue
             if posted is None:
                 posted = await evals_posted_today()
             if (_person_key(who), pos) in posted or (_person_key(who), "") in posted:
-                continue   # (the result was posted in #evals without /endeval - no reminder)
+                continue
             done.add(k)
             changed = True
             what = f"**{who}**'s {pos} eval ({sess}, Flight {f['flight']}{' · ' + f['hall'] if f['hall'] else ''})"
@@ -8872,7 +8107,6 @@ async def eval_reminders():
 
 
 async def evals_posted_today() -> set:
-    """(person key, 'Command'/'Shadow'/'') of every eval result posted in #evals today (new posts read first)."""
     try:
         await refresh_history()
     except Exception as e:
@@ -8884,7 +8118,6 @@ async def evals_posted_today() -> set:
 
 
 async def dm_eval_result(name: str, post: str) -> str:
-    """DMs the person who was evaluated the same write-up that goes in #evals. Returns a line for the log."""
     uid = next((int(i) for _, i, _, nm in await asyncio.to_thread(load_links)
                 if str(i).strip().isdigit() and key(untag(nm)) == key(untag(name))), None)
     if not uid:
@@ -8913,9 +8146,6 @@ PANEL_SKIP, PANEL_JOIN = "Skip panel (Skip buttons)", "Join panel ('Add me to th
 async def panels(inter: discord.Interaction):
     """First form: which panel. Second form: only that panel's questions."""
     async def skip_form(i, kind: str):
-        """The Skip panel's form, for the buttons picked. When the buttons go away it can auto-assign a day - named
-        (the real tabs' day, unless that's Friday's, over, on the weekend; or the dated tabs' day). A Tomorrow-only
-        panel starts on the dated tabs' day; the others on Nothing else. Either can be changed."""
         st = next_state()
         rd = roster_day()
         nd = dt.date.fromisoformat(st["date"]) if st.get("date") else next_day_date()
@@ -8937,7 +8167,7 @@ async def panels(inter: discord.Interaction):
         ], lambda j, v: post_skip_panel(j, kind, picked(j, v) or find_channel(j.guild, NOTICE_CHANNEL),
                                         v.get("until"), after.get(v.get("after") or "")), "/panels")
 
-    async def skip(i):   # which buttons first (a dropdown), so the form can start on the right day
+    async def skip(i):
         await pick_then(i, "Post the Skip panel", "Which Skip buttons?",
                         {k: (lambda k_: lambda j: skip_form(j, k_))(k) for k in reversed(list(PANEL_KINDS))},
                         "/panels")
@@ -8967,7 +8197,6 @@ PANEL_LINK = "Link panel ('Link my Discord' button for people already on the ros
 
 
 def picked(i, v):
-    """The channel chosen in a form's channel picker, or None if it was left blank."""
     return i.client.get_channel(v["channel"].id) if v.get("channel") else None
 
 
@@ -8978,8 +8207,6 @@ PANEL_EXPIRY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sk
 
 
 def parse_close_time(text: str):
-    """'6:30 AM', '6:30pm', '18:00', '1830', '6pm', optionally '11/14 ' in front -> the next such moment (Central
-    time): today, or tomorrow if that time has already passed (a date given = that date). None if unreadable."""
     t = re.sub(r"\s+", " ", (text or "").strip().lower().replace(".", ""))
     m = re.fullmatch(r"(?:(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))? )?(\d{1,2})(?::?(\d{2}))? ?(am|pm|a|p)?", t)
     if not m:
@@ -8998,7 +8225,7 @@ def parse_close_time(text: str):
             y = int(yr) + (2000 if yr and len(yr) == 2 else 0) if yr else now.year
             when = dt.datetime(y, int(mon), int(day), h, mi, tzinfo=TZ)
             if not yr and when < now - dt.timedelta(days=1):
-                when = when.replace(year=y + 1)   # '1/5' typed in December = next January
+                when = when.replace(year=y + 1)
             return when
         when = now.replace(hour=h, minute=mi, second=0, microsecond=0)
         return when if when > now else when + dt.timedelta(days=1)
@@ -9030,7 +8257,6 @@ PANELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skippane
 
 
 def panel_registry() -> list:
-    """Skip panels the bot posted that still have buttons: [{channel, message, sessions, labels}]."""
     try:
         with open(PANELS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -9044,7 +8270,6 @@ def save_panel_registry(items: list):
 
 
 def panel_sessions(msg) -> list:
-    """Which skip panel buttons a posted message has (from their custom ids)."""
     out = []
     for row in msg.components:
         for c in getattr(row, "children", []):
@@ -9055,8 +8280,6 @@ def panel_sessions(msg) -> list:
 
 
 async def find_old_panels():
-    """Once at startup: skip panels posted before the bot kept a list of them (the last 200 messages of the
-    skip panel channel) are added to it, so their labels get kept current too."""
     reg = panel_registry()
     have = {p["message"] for p in reg}
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
@@ -9075,8 +8298,6 @@ async def find_old_panels():
 
 
 async def skip_panel_label_loop():
-    """Every 2 minutes: if the days the skip panel buttons are for changed (the 7:30 PM rollover, midnight, the
-    weekend), every posted panel's labels are updated - 'Skip tomorrow Morning' -> 'Skip Monday Morning'."""
     await asyncio.sleep(20)
     try:
         await find_old_panels()
@@ -9086,7 +8307,7 @@ async def skip_panel_label_loop():
         try:
             labels, reg, keep, changed = panel_labels(), panel_registry(), [], False
             for p in reg:
-                own = day_labels(dt.date.fromisoformat(p["day"])) if p.get("day") else {}   # a one-day panel
+                own = day_labels(dt.date.fromisoformat(p["day"])) if p.get("day") else {}
                 all_ = {**labels, **own}
                 want = {s: all_[s] for s in p["sessions"] if s in all_}
                 if want == p.get("labels"):
@@ -9095,14 +8316,14 @@ async def skip_panel_label_loop():
                 try:
                     ch = client.get_channel(p["channel"]) or await client.fetch_channel(p["channel"])
                     msg = await ch.fetch_message(p["message"])
-                    if not panel_sessions(msg):   # buttons taken away (closed) - nothing left to update
+                    if not panel_sessions(msg):
                         changed = True
                         continue
                     await msg.edit(view=SkipPanel(tuple(p["sessions"]), labels=own))
                     keep.append({**p, "labels": want})
                     changed = True
                 except (discord.NotFound, discord.Forbidden):
-                    changed = True   # deleted, or the bot can't see it any more: forget it
+                    changed = True
                 except Exception as e:
                     print("skip panel label update failed, trying again:", repr(e))
                     keep.append(p)
@@ -9114,7 +8335,6 @@ async def skip_panel_label_loop():
 
 
 async def close_skip_panel(item: dict):
-    """Takes the Skip buttons off a posted panel and says they're closed."""
     ch = client.get_channel(item["channel"]) or await client.fetch_channel(item["channel"])
     msg = await ch.fetch_message(item["message"])
     e = msg.embeds[0] if msg.embeds else discord.Embed(title="Skip buttons")
@@ -9125,40 +8345,32 @@ async def close_skip_panel(item: dict):
 
 
 async def after_panel_assign(it: dict):
-    """The skip buttons just went away and the panel was set to auto-assign: a full /autoassign (stretch on, no
-    preview - /undo can't put it back) on those sessions, then the log channel pings Superflight Admin with what
-    it did, so they can check the roster and post it."""
-    sessions = [s for s in it["autoassign"] if s in SESSIONS]   # the sessions the panel's buttons are for
+    sessions = [s for s in it["autoassign"] if s in SESSIONS]
     if it.get("fill_day") and not is_march_day(dt.date.fromisoformat(it["fill_day"])):
         print(f"skip panel closed for {it['fill_day']} - no SuperFlight that day, nothing assigned")
         return
-    if it.get("fill_day"):   # one session off that day: only the other one is assigned
+    if it.get("fill_day"):
         sessions = [s for s in sessions if not session_off(dt.date.fromisoformat(it["fill_day"]), s)]
         if not sessions:
             print(f"skip panel closed for {it['fill_day']} - both sessions off, nothing assigned")
             return
     try:
         async with write_lock:
-            if it.get("fill_day"):   # the day picked when the panel was posted
+            if it.get("fill_day"):
                 day = dt.date.fromisoformat(it["fill_day"])
-            else:   # (panels posted before there was a choice) a tomorrow-only / weekend panel: the dated tabs' day
+            else:
                 day = await asyncio.to_thread(next_roster_day) if it.get("next_only") or roster_is_past() else None
-            # a roster rollover that's due (same time, e.g. both at 7:30 PM) happens FIRST - otherwise it would copy
-            # the next day's tab over what the auto-assign just filled in
             for n in await asyncio.to_thread(sync_next_day):
                 print(n)
                 await log_change(n[:1900])
-            # that day still on the dated tabs (closed before the rollover): fill THOSE - the rollover brings it
-            # over. Already rolled over (or a today panel): the real Morning / Afternoon tabs.
             dated = bool(day) and not await asyncio.to_thread(day_rolled, day)
-            if day and not dated and roster_day() != day:   # that day's roster isn't on the sheet any more
+            if day and not dated and roster_day() != day:
                 return await log_change(
                     f"⏰ Skip buttons closed ({it['label']}). They were set to auto-assign **{day_text(day)}**, but "
                     "that roster isn't on the sheet any more (its day has passed), so nothing was assigned.",
                     ping_admin=True)
             plans = await asyncio.to_thread(fill_plans, True, sessions, True, dated)
             await asyncio.to_thread(write_fill, plans)
-            # then the roster check: gaps the Standby box can fill are fixed, the rest is listed in the message
             fixed, problems = await asyncio.to_thread(fix_rosters, sessions, dated)
         await tidy_before_post(sessions, dated, "after the auto-assign")
         _cache["t"] = 0
@@ -9168,10 +8380,9 @@ async def after_panel_assign(it: dict):
             warn = (f"\n⚠️ The {NEXT_ROLL_TEXT} roster rollover is still coming tonight - it will replace this with "
                     "the next day's roster tab. A Tomorrow-only panel fills that tab instead.")
         the_day = day if dated else roster_day()
-        print(fill_text(plans, True))   # (the details go to the bot's log only - the roster gets reviewed anyway)
+        print(fill_text(plans, True))
         print("roster check:", fixed, problems)
         await announce_eval_waits(plans, the_day)
-        # posted in #rosters by itself AUTO_POST_DELAY after the buttons closed (Morning and Afternoon)
         post_at = max(dt.datetime.fromisoformat(it["at"]) + AUTO_POST_DELAY, now + dt.timedelta(minutes=1))
         text = (f"✅ **{' and '.join(sessions)} roster autofilled** ({day_text(the_day)}). It posts in "
                 f"#{ROSTER_CHANNEL} automatically at **{when_text(post_at)}** - press the button to post it sooner."
@@ -9179,7 +8390,6 @@ async def after_panel_assign(it: dict):
                 + (f"\n⚠️ **Needs a look:** " + "; ".join(problems) if problems else "") + warn)
         log_msg = None
         try:
-            # one message, with the Post the roster button; Superflight Admin is pinged only if something needs a look
             ch = await log_channel()
             v = discord.ui.View(timeout=None)
             v.add_item(PostRosterButton(the_day.isoformat(), ",".join(s for s in SESSIONS if not session_off(the_day, s))
@@ -9200,17 +8410,9 @@ async def after_panel_assign(it: dict):
 
 
 def roster_errors(lay: "Layout") -> list:
-    """What's wrong with a roster tab before it's posted (nothing is changed):
-      - an empty Command / Shadow row in a flight while a flight behind it (same hall) has that position filled - a
-        hole (e.g. Alpha's Command open while Bravo's Command marches)
-      - a trainee with nobody certified next to them
-      - someone slotted who's Skipping / away / can't march, or someone in two places at once
-      - a MID box under its floor (MID 2 / Mini Mid 2 / MEGA MID 4), someone in a MID box who isn't a rope / officer
-      - no Guides at all
-      - a School House that isn't a hall or a status (a typo: is_away would quietly sit them out)"""
     errs = []
     flights = board_flights(lay)
-    known = {c.lower() for c in UNABLE_CATS}   # a status here is fine (it sits them out); anything else is a typo
+    known = {c.lower() for c in UNABLE_CATS}
     for m in lay.roster:
         if is_away(m["house"]) and m["house"].strip().lower() not in known:
             errs.append(f"{m['name']}'s School House says \"{m['house']}\", which isn't "
@@ -9259,8 +8461,6 @@ def roster_errors(lay: "Layout") -> list:
 
 
 def open_spots(lay: "Layout") -> list:
-    """Open spots before posting: an empty Command / Shadow certified row in a flight that's marching (anyone in its
-    Command / Shadow rows). Guide spots don't count (open Guide spots are normal - the lists are short)."""
     out = []
     for f in board_flights(lay):
         if not any(s["name"] for s in f["slots"] if s["pos"] in OTHER):
@@ -9269,7 +8469,6 @@ def open_spots(lay: "Layout") -> list:
             rows = [s for s in f["slots"] if s["pos"] == pos]
             if rows and not any(s["name"] and not s["training"] for s in rows):
                 out.append(f"{where(f, rows[0])} open")
-    # someone without the cert in a certified row (Training? not ticked - placed by hand): shown, not blocking
     certs = Certs([lay])
     for f in board_flights(lay):
         for s in f["slots"]:
@@ -9280,19 +8479,16 @@ def open_spots(lay: "Layout") -> list:
 
 
 def hand_edited(title: str, since: float) -> bool:
-    """Has someone edited this tab by hand (not the bot) since then? (the sheet mirror's change log)"""
     try:
         with MIRROR.lock:
             return bool(MIRROR.db.execute("SELECT 1 FROM changes WHERE tab = ? AND t >= ? AND source != 'bot' LIMIT 1",
                                           (title, since)).fetchone())
     except Exception as e:
         print("hand_edited check:", repr(e))
-        return True   # (can't tell: treat it as edited - never reassign over someone's work)
+        return True
 
 
 def fix_rosters(sessions: list, dated: bool) -> tuple:
-    """After a Skip panel's auto-assign: the roster check. Read fresh (it was just written). Gaps someone in the
-    Standby box can fill are filled; what's left is returned as problems. Returns (fixed, problems)."""
     if dated:
         tabs = next_tabs()
         data = {s: load_tab(tabs[s][0].title) for s in SESSIONS if s in tabs}
@@ -9312,10 +8508,6 @@ def fix_rosters(sessions: list, dated: bool) -> tuple:
 
 
 def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tuple:
-    """One tab: (changes, fixed, problems). Fixes, from people ticked Standby (who aren't slotted): an open Guide
-    spot (someone on that flight's Guide list), and the Morning MID / Mini Mid below MORNING_MID_MIN (C&S people
-    into open regular spots). They come out of the STANDBY box. Then lists what's still wrong: no Guides at all,
-    MID / Mini Mid short, a trainee with nobody certified next to them, someone slotted who's Skipping / away."""
     changes, fixed, problems = [], [], []
 
     def slotted():
@@ -9326,7 +8518,7 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
         taken = slotted()
         return [m for m in lay.roster if m["standby"] and not cant_march(m, {}) and key(m["name"]) not in taken]
 
-    def take(m):   # out of the STANDBY box, Standby unticked
+    def take(m):
         for r, c in lay.reserve_spots(m["name"]):
             changes.append((r, c, cell(lay.grid, r, c), ""))
         if "standby" in lay.cols:
@@ -9334,12 +8526,12 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
         m["standby"] = False
 
     flights = board_flights(lay)
-    for f in flights:   # open Guide spots: someone on Standby who's on this flight's Guide list
+    for f in flights:
         for s in f["slots"]:
             if s["pos"] != "Guide" or s["name"]:
                 continue
             guides = {key(n) for n in guide_names(positions, f)} - git_keys(positions)
-            if real_guides_full(lay, positions, f, s):   # 2 real Guides already: Guide in Training only
+            if real_guides_full(lay, positions, f, s):
                 guides = git_keys(positions)
             m = next((x for x in standby_free() if key(x["name"]) in guides and not (
                 f["hall"] and x["house"] and x["house"].lower() != f["hall"].lower())), None)
@@ -9348,7 +8540,7 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
                 changes.append((s["row"], s["name_col"], s["name"], m["name"]))
                 s["name"] = m["name"]
                 fixed.append(f"{m['name']} → {where(f, s)}")
-    if True:   # MID / Mini Mid / MEGA MID below the minimum: ROPES on Standby into open regular spots
+    if True:
         for gname, need in mid_mins(sess).items():
             grps = [g for g in lay.groups if g["name"] == gname]
             if not grps:
@@ -9360,7 +8552,7 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
                         break
                     if x["name"] or x["training"]:
                         continue
-                    m = next((y for y in standby_free() if can_mid(y)), None)   # (ropes only march MID)
+                    m = next((y for y in standby_free() if can_mid(y)), None)
                     if not m:
                         break
                     take(m)
@@ -9368,10 +8560,10 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
                     x["name"] = m["name"]
                     have += 1
                     fixed.append(f"{m['name']} → {gname}")
-            if have < MID_FLOOR.get(gname, 0):   # (the Morning minimum is a target; only the hard floor needs a look)
+            if have < MID_FLOOR.get(gname, 0):
                 problems.append(f"{gname} has {have} (minimum {MID_FLOOR[gname]})")
     guide_spots = [s for f in flights for s in f["slots"] if s["pos"] == "Guide"]
-    if guide_spots and not any(s["name"] for s in guide_spots):   # open Guide spots are normal - only none at all
+    if guide_spots and not any(s["name"] for s in guide_spots):
         problems.append("no Guides on the roster")
     for f in flights:
         for pos in OTHER:
@@ -9391,13 +8583,12 @@ def fix_roster(sess: str, lay: "Layout", certs_: "Certs", positions: dict) -> tu
     return changes, fixed, problems
 
 
-AUTO_POST_DELAY = dt.timedelta(minutes=30)   # the roster posts itself this long after the Skip buttons close
-HELD_RECHECK = 120   # a roster held for errors is checked (and self-repaired) again this often, then posts itself
+AUTO_POST_DELAY = dt.timedelta(minutes=30)
+HELD_RECHECK = 120
 AUTO_POSTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_posts.json")
 
 
 def auto_posts() -> list:
-    """Rosters waiting to post themselves: [{day, sessions, at, log: [channel, message] of the autofilled ping}]."""
     try:
         with open(AUTO_POSTS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -9411,8 +8602,6 @@ def save_auto_posts(items: list):
 
 
 def tab_errors(tabs: list, spots: bool = False) -> dict:
-    """{session: [errors]} for [(session, tab title)] (only sessions with errors). spots: open spots too
-    (open_spots - not errors on their own: the roster still posts with them once a Reassign couldn't fill them)."""
     out = {}
     for sess, title in tabs:
         _, lay = load_tab(title) if title != sess else load_tab(sess)
@@ -9427,33 +8616,27 @@ def errors_text(errs: dict) -> str:
 
 
 async def check_before_post(it: dict, day: dt.date, tabs: list) -> tuple:
-    """Before an automatic post: (ok to post?, text for the log). Errors -> the sessions with errors are Reassigned
-    once (Skipping boxes kept), unless someone edited that tab by hand since the auto-assign (their fixes are never
-    wiped) - then checked again."""
     since = it.get("assigned") or (dt.datetime.fromisoformat(it["at"]) - AUTO_POST_DELAY).timestamp()
     titles = dict(tabs)
-    # a tab someone edited by hand since the auto-assign is never tidied or reassigned - their edits stay
     hand_all = [s_ for s_, t_ in tabs if await asyncio.to_thread(hand_edited, t_, since)]
-    try:   # the fixes people would ask for with 'Something wrong?' - done before anyone sees it
+    try:
         tidy_these = [s_ for s_, _ in tabs if s_ not in hand_all]
         if tidy_these:
             await tidy_before_post(tidy_these, any(t_ != s_ for s_, t_ in tabs), "before posting")
     except Exception as e:
         print("tidy before post:", repr(e))
-    errs = await asyncio.to_thread(tab_errors, tabs, True)   # (open spots count here: they get a Reassign too)
+    errs = await asyncio.to_thread(tab_errors, tabs, True)
     if not errs:
         return True, ""
     hand = [s for s in errs if s in hand_all]
     redo = [s for s in errs if s not in hand]
     first = errors_text(errs)
     filled_hand = []
-    for s in hand:   # hand-edited: the gaps are filled (like Fill open spots) - nothing anyone placed is undone
+    for s in hand:
         try:
             async with write_lock:
-                # mistakes on it fixed first (someone in two places, a non-rope in MID - see heal_fix),
-                # then its gaps - still nothing anyone placed on purpose is undone
                 got = await asyncio.to_thread(heal_fix, s, titles[s] != s, 0, True)
-                got += await asyncio.to_thread(fill_holes, s, titles[s] != s, True)   # (gentle: hand-edited)
+                got += await asyncio.to_thread(fill_holes, s, titles[s] != s, True)
             filled_hand += [f"{s}: {x}" for x in got]
         except Exception as e:
             print("fill before post:", s, repr(e))
@@ -9469,15 +8652,15 @@ async def check_before_post(it: dict, day: dt.date, tabs: list) -> tuple:
             await asyncio.to_thread(fix_rosters, redo, dated)
         _cache["t"] = 0
         await announce_eval_waits(fresh, day)
-    for s in redo:   # anything the Reassign still left wrong: the self-repair has a go before holding the post
+    for s in redo:
         try:
             async with write_lock:
                 await asyncio.to_thread(heal_fix, s, titles[s] != s, 0, True)
         except Exception as e:
             print("self-repair before post:", s, repr(e))
     now_tabs = await asyncio.to_thread(tabs_for_day, day, list(titles))
-    errs = await asyncio.to_thread(tab_errors, now_tabs)              # real errors: those hold the post
-    left = await asyncio.to_thread(tab_errors, now_tabs, True)        # (and open spots still there - posted anyway)
+    errs = await asyncio.to_thread(tab_errors, now_tabs)
+    left = await asyncio.to_thread(tab_errors, now_tabs, True)
     text = (f"🔍 **Roster check before posting {day_text(day)}** found:\n{first}"
             + (f"\n🔁 Reassigned {' and '.join(redo)} to fix it (Skipping boxes kept)." if redo else "")
             + (f"\n✋ Not reassigned: {' and '.join(hand)} (edited by hand since the auto-assign, kept as it is"
@@ -9492,8 +8675,6 @@ async def check_before_post(it: dict, day: dt.date, tabs: list) -> tuple:
 
 
 async def hold_auto_post(it: dict, day: dt.date, report: str):
-    """The automatic post is called off: Superflight Admin is pinged with what's wrong and a Post the roster
-    button - nothing posts until someone presses it."""
     text = (f"{report}\n\n⛔ **{day_text(day)}'s roster isn't posted yet**, the bot couldn't fix that by itself. "
             "Fix it on the sheet and it **posts itself within 2 minutes** (it keeps checking). **Post the roster** "
             "below posts it now, as it is.")
@@ -9505,7 +8686,7 @@ async def hold_auto_post(it: dict, day: dt.date, report: str):
     except Exception as e:
         print("couldn't post the held-roster message:", repr(e))
         await log_change(text[:1900], ping_admin=True)
-    if it.get("log"):   # the first message's button stays - it says it's waiting now
+    if it.get("log"):
         try:
             ch = client.get_channel(it["log"][0]) or await client.fetch_channel(it["log"][0])
             msg = await ch.fetch_message(it["log"][1])
@@ -9516,8 +8697,6 @@ async def hold_auto_post(it: dict, day: dt.date, report: str):
 
 
 async def run_auto_posts():
-    """Every 30 s: a roster whose post time has come is posted in #rosters (the sessions not already posted by
-    hand for that day), and the Post the roster button on its autofilled message goes away."""
     items = auto_posts()
     if not items:
         return
@@ -9529,17 +8708,15 @@ async def run_auto_posts():
         day = dt.date.fromisoformat(it["day"])
         posted = posted_rosters()
         todo = [s for s in it["sessions"] if posted.get(s, {}).get("day") != day.isoformat()
-                and not session_off(day, s)]   # (a session skipped since: not posted)
+                and not session_off(day, s)]
         note = "already posted"
         if todo and it.get("held"):
-            # held for errors: checked again every HELD_RECHECK - the self-repair has another go, and once the
-            # roster is right (fixed by it, or by hand on the sheet) it posts itself - no button press needed
             if time.time() < it.get("next_check", 0):
                 keep.append(it)
                 continue
             tabs = await asyncio.to_thread(tabs_for_day, day, todo)
             if not tabs or not all(roster_still_ahead(s_, t_ != s_) for s_, t_ in tabs):
-                continue   # (that day has gone by - nothing to post any more)
+                continue
             for s_, t_ in tabs:
                 try:
                     async with write_lock:
@@ -9564,8 +8741,6 @@ async def run_auto_posts():
                 await log_change(f"⚠️ {day_text(day)}'s roster was set to post automatically, but it isn't on the "
                                  "sheet any more - nothing posted.", ping_admin=True)
                 continue
-            # checked first: errors -> one Reassign (only if nobody has fixed it by hand since the auto-assign) ->
-            # still errors -> NOT posted: Superflight Admin is pinged and it waits for the Post the roster button
             try:
                 ok, report = await check_before_post(it, day, tabs)
             except Exception as e:
@@ -9573,16 +8748,16 @@ async def run_auto_posts():
                 await alert("Roster check before the automatic post failed", e)
             if not ok:
                 await hold_auto_post(it, day, report)
-                keep.append({**it, "held": True, "next_check": time.time() + HELD_RECHECK})   # (re-checked, see above)
+                keep.append({**it, "held": True, "next_check": time.time() + HELD_RECHECK})
                 continue
-            if report:   # (short - the full check only goes out when the post is held for an admin)
+            if report:
                 await log_change("🔍 Checked before posting: " + (
                     "some rows still open (not enough people). Posted anyway" if "Still open" in report
                     else "problems found and fixed. Posted"))
             tabs = await asyncio.to_thread(tabs_for_day, day, todo)
             note = await send_roster_pictures(tabs, day, "automatic")
             tries = it.get("post_tries", 0) + 1
-            if note.startswith("⚠️") and tries < 5:   # Discord hiccup: tried again in 2 minutes, quietly
+            if note.startswith("⚠️") and tries < 5:
                 print(f"automatic post failed (try {tries}), trying again:", note)
                 keep.append({**it, "post_tries": tries, "at": (now + dt.timedelta(minutes=2)).isoformat()})
                 continue
@@ -9593,23 +8768,17 @@ async def run_auto_posts():
             try:
                 ch = client.get_channel(it["log"][0]) or await client.fetch_channel(it["log"][0])
                 msg = await ch.fetch_message(it["log"][1])
-                if msg.components:   # (pressed by hand already = the button is gone)
+                if msg.components:
                     await msg.edit(content=msg.content + f"\n✅ Posted automatically ({note})"[:300], view=None)
             except discord.HTTPException:
                 pass
     save_auto_posts(keep)
 
 
-# ------------------------------------------------------------- roster pictures (like the screenshots in #rosters)
-# A picture of a roster tab's flights / MID boxes / Standby box / Jodies, drawn from the sheet itself (its colors,
-# borders, column widths, checkboxes) with Pillow - the same thing people screenshot and post in #✦rosters.
-# ROSTER_POST=preview (default): the pictures are DMed to ROSTER_PREVIEW_USER only, with the message they'd be
-# posted with. ROSTER_POST=channel: they're posted in ROSTER_CHANNEL with that message (pinging the Marching role).
 ROSTER_CHANNEL = os.getenv("ROSTER_CHANNEL", "rosters").strip()
-# who gets the preview DMs: Discord ids, comma-separated
 ROSTER_PREVIEW_USERS = [int(x) for x in re.split(r"[,\s]+", os.getenv("ROSTER_PREVIEW_USER", "")) if x.strip().isdigit()]
 ROSTER_POST = os.getenv("ROSTER_POST", "preview").strip().lower()
-PIC_SCALE = 2   # pixels per sheet pixel (sharp on phones)
+PIC_SCALE = 2
 PIC_FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
              "C:/Windows/Fonts/arial.ttf", "DejaVuSans.ttf", "arial.ttf"]
 PIC_FONTS_BOLD = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -9618,23 +8787,18 @@ PIC_FONTS_BOLD = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
 
 
 def _pic_clean(text: str) -> str:
-    """Drops what no font here can draw (emoji, symbols) instead of showing empty boxes; letters with accents stay."""
     import unicodedata
     return "".join(ch for ch in text if unicodedata.category(ch) not in ("So", "Cs", "Co")
                    and not 0xFE00 <= ord(ch) <= 0xFE0F and ord(ch) != 0x200D).replace("  ", " ")
 
 
 def _pic_rgb(c, default=(255, 255, 255)):
-    """A Sheets color -> (r, g, b). Google leaves out parts that are 0, so {} is black; None = no color."""
     if c is None:
         return default
     return tuple(int(round(c.get(k, 0) * 255)) for k in ("red", "green", "blue"))
 
 
 def _pic_area(lay: Layout):
-    """(rows, cols) to draw: the flights in use, MID boxes, Standby box and Jodies - the part people screenshot.
-    All-None flights (Alpha-Zulu are all on the tab) aren't counted, so the picture stops after the last flight
-    in use in any hall - a None flight beside it (Dolan's, next to a Thompson one in use) still shows."""
     rows, cols = [0], [0]
     for f in board_flights(lay):
         for s in f["slots"]:
@@ -9653,13 +8817,12 @@ def _pic_area(lay: Layout):
         rows.append(hdr[0] + JODIES_ROWS)
         cols.append(hdr[1] + 1)
     r_end = max(rows)
-    # flights end with 'None' rows (unused slots) - keep going down while the flight columns have anything
     while r_end + 1 < len(lay.grid) and any(cell(lay.grid, r_end + 1, c) for c in lay.block_cols):
         r_end += 1
     return r_end + 1, max(cols) + 1
 
 
-PIC_DARK_BG = (17, 26, 41)   # the website's dark cards
+PIC_DARK_BG = (17, 26, 41)
 
 
 def _pic_lum(c) -> float:
@@ -9667,22 +8830,18 @@ def _pic_lum(c) -> float:
 
 
 def _pic_dark_fill(c):
-    """A cell color for the website's dark roster: white / grey / black cells go dark (light grey labels a bit
-    lighter than blank cells), pale tints become a dark tint of the same color, real colors (Flight yellow, red,
-    role colors) stay - just a touch softer."""
     lo, hi = min(c), max(c)
-    if hi - lo < 28:   # a neutral: white, grey, black
+    if hi - lo < 28:
         if hi < 110:
             return (9, 13, 22)
         t = (255 - hi) / 145
         return tuple(round(a + (b - a) * min(t, 1)) for a, b in zip(PIC_DARK_BG, (58, 70, 92)))
-    if lo > 195:       # a pale tint
+    if lo > 195:
         return tuple(round(b + (x - 255 + 60) * .55) if x < 255 else round(b + 40) for x, b in zip(c, PIC_DARK_BG))
     return tuple(round(x * .88) for x in c)
 
 
 def _pic_dark_text(color, bg):
-    """Text that reads on its (dark-mode) cell: dark text on a dark cell turns light; anything else stays."""
     if _pic_lum(bg) < 110 and _pic_lum(color) < 140:
         return (233, 238, 246)
     if _pic_lum(bg) >= 110 and _pic_lum(color) >= 200:
@@ -9691,9 +8850,6 @@ def _pic_dark_text(color, bg):
 
 
 def roster_png(title: str, overrides: dict | None = None, dark: bool = False) -> bytes:
-    """PNG of this roster tab (a real one or a dated one). overrides = {(row, col): value} drawn instead of
-    what's in the sheet (a planned roster that isn't written yet). dark = the website's dark-mode version
-    (#rosters always gets the normal one)."""
     from PIL import Image, ImageDraw, ImageFont
     S, overrides = PIC_SCALE, overrides or {}
     _, lay = load_tab(title) if title in SESSIONS else load_tab(title)
@@ -9709,7 +8865,7 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
     rmeta, cmeta = data.get("rowMetadata", [])[:rows], data.get("columnMetadata", [])[:cols]
     rh = [0 if m.get("hiddenByUser") else m.get("pixelSize", 21) for m in rmeta] + [21] * (rows - len(rmeta))
     cw = [0 if m.get("hiddenByUser") else m.get("pixelSize", 100) for m in cmeta] + [100] * (cols - len(cmeta))
-    M = 4   # a little room around the edges so the outer borders aren't cut off
+    M = 4
     xs, ys = [M], [M]
     for w in cw:
         xs.append(xs[-1] + w)
@@ -9725,7 +8881,7 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
     def v(r, c):
         row = vals[r].get("values", []) if r < len(vals) else []
         return row[c] if c < len(row) else {}
-    span, covered = {}, set()   # merged cells: drawn once, from their top-left cell
+    span, covered = {}, set()
     for m in merges:
         r0, r1, c0, c1 = m["startRowIndex"], min(m["endRowIndex"], rows), m["startColumnIndex"], min(m["endColumnIndex"], cols)
         span[(r0, c0)] = (r1, c1)
@@ -9733,7 +8889,6 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
     fonts = {}
 
     def font(size, bold=False):
-        """A real font with accents (DejaVu on the server, Arial on Windows), else Pillow's built-in one."""
         if (size, bold) not in fonts:
             for path in (PIC_FONTS_BOLD if bold else PIC_FONTS):
                 try:
@@ -9746,7 +8901,6 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
         return fonts[(size, bold)]
 
     def wrap(text, f, width):
-        """Word-wrapped lines that fit width (a long word is cut)."""
         out = []
         for para in text.split("\n"):
             line = ""
@@ -9760,7 +8914,7 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
             out.append(line)
         return out
     grid = (31, 43, 64) if dark else (218, 220, 224)
-    for x in xs:   # the sheet's light gridlines
+    for x in xs:
         d.line([(x * S, 0), (x * S, H)], fill=grid, width=1)
     for y in ys:
         d.line([(0, y * S), (W, y * S)], fill=grid, width=1)
@@ -9785,10 +8939,10 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
                 if b and b.get("style") not in (None, "NONE"):
                     w = 2 * S if "MEDIUM" in b["style"] else 3 * S if "THICK" in b["style"] else S
                     bc = _pic_rgb(b.get("color"), (0, 0, 0))
-                    if dark and max(bc) - min(bc) < 28:   # black / grey borders -> a light slate line
+                    if dark and max(bc) - min(bc) < 28:
                         bc = (88, 102, 128)
                     borders.append((pts, bc, w))
-            if cv.get("dataValidation", {}).get("condition", {}).get("type") == "BOOLEAN":   # a checkbox
+            if cv.get("dataValidation", {}).get("condition", {}).get("type") == "BOOLEAN":
                 on = cv.get("effectiveValue", {}).get("boolValue") is True
                 if (r, c) in overrides:
                     on = overrides[(r, c)] is True or str(overrides[(r, c)]).upper() == "TRUE"
@@ -9811,12 +8965,12 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
             if dark:
                 color = _pic_dark_text(color, cell_bg)
             pad, lh = 3 * S, f.size + 3 * S
-            fits = max(1, ((y1 - y0) - 2 * S) // lh)   # lines that fit in the cell's height
+            fits = max(1, ((y1 - y0) - 2 * S) // lh)
             lines = wrap(text, f, (x1 - x0) - 2 * pad) if ef.get("wrapStrategy") == "WRAP" else text.split("\n")
             lines = lines[:fits]
             ty = y0 + pad if ef.get("verticalAlignment") == "TOP" else y0 + ((y1 - y0) - lh * len(lines)) // 2
             for ln in lines:
-                while ln and d.textlength(ln, font=f) > (x1 - x0) - 2 * pad:   # clipped at the cell edge
+                while ln and d.textlength(ln, font=f) > (x1 - x0) - 2 * pad:
                     ln = ln[:-1]
                 tw = d.textlength(ln, font=f)
                 al = ef.get("horizontalAlignment", "LEFT")
@@ -9831,7 +8985,6 @@ def roster_png(title: str, overrides: dict | None = None, dark: bool = False) ->
 
 
 def roster_post_text(sess: str, day: dt.date, mention: str) -> str:
-    """The message a roster picture goes up with - the way they're posted in #✦rosters."""
     when = "this morning" if sess == "Morning" else "this afternoon"
     if day != dt.datetime.now(TZ).date():
         when = f"{'tomorrow' if day == dt.datetime.now(TZ).date() + dt.timedelta(days=1) else day.strftime('%A')} " \
@@ -9845,9 +8998,6 @@ ROSTER_TEST_USERS = [int(x) for x in re.split(r"[,\s]+", os.getenv("ROSTER_TEST_
 
 async def send_roster_pictures(tabs: list, day: dt.date, why: str, mode: str | None = None,
                                to: list | None = None) -> str:
-    """tabs = [(session, tab title)]: draws each and posts / sends it. mode: 'channel' = in #✦rosters with the ping
-    message, 'preview' = DMed to the ROSTER_PREVIEW_USER list, 'test' = DMed to `to` (Discord ids; default
-    ROSTER_TEST_USER). None = whatever ROSTER_POST says. Returns a line for the log."""
     mode = mode or ("channel" if ROSTER_POST == "channel" else "preview")
     pics = []
     for sess, title in tabs:
@@ -9870,7 +9020,7 @@ async def send_roster_pictures(tabs: list, day: dt.date, why: str, mode: str | N
             m = await ch.send(roster_post_text(sess, day, r.mention if r else f"@{MARCH_ROLES[sess]}"),
                               file=discord.File(io.BytesIO(png), f"{title.replace('/', '-')}.png"), view=wv,
                               allowed_mentions=discord.AllowedMentions(roles=True, users=False, everyone=False))
-            posted[sess] = {"channel": ch.id, "message": m.id, "day": day.isoformat()}   # for Update the posted roster
+            posted[sess] = {"channel": ch.id, "message": m.id, "day": day.isoformat()}
         save_posted_rosters(posted)
         return f"🖼️ Roster pictures posted in {ch.mention} ({', '.join(t for _, t, _ in pics)})"
     who = (to or ROSTER_TEST_USERS) if mode == "test" else ROSTER_PREVIEW_USERS
@@ -9895,7 +9045,6 @@ POSTED_ROSTERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
 
 
 async def add_button_to_posted():
-    """The roster posts already in #rosters get the 'Something wrong?' button (posted before it existed)."""
     await asyncio.sleep(5)
     for sess, rec in posted_rosters().items():
         try:
@@ -9912,7 +9061,6 @@ async def add_button_to_posted():
 
 
 def posted_rosters() -> dict:
-    """{session: {channel, message, day}} - the last roster picture posted in #rosters for each session."""
     try:
         with open(POSTED_ROSTERS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -9926,15 +9074,13 @@ def save_posted_rosters(d: dict):
 
 
 async def find_posted_roster(sess: str):
-    """(message, day) of the last roster picture posted for this session, or (None, None). Remembered when the bot
-    posts it; a roster posted before that was remembered is found in #rosters (the bot's last message for it)."""
     rec = posted_rosters().get(sess)
     if rec:
         try:
             ch = client.get_channel(rec["channel"]) or await client.fetch_channel(rec["channel"])
             return await ch.fetch_message(rec["message"]), dt.date.fromisoformat(rec["day"])
         except discord.HTTPException:
-            pass   # deleted - look in the channel
+            pass
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
     ch = find_channel(guild, ROSTER_CHANNEL) if guild else None
     if not ch:
@@ -9951,15 +9097,13 @@ async def find_posted_roster(sess: str):
             continue
         today = dt.datetime.now(TZ).date()
         day = dt.date(today.year, int(mt.group(1)), int(mt.group(2)))
-        if day > today + dt.timedelta(days=200):   # (December's roster read in January)
+        if day > today + dt.timedelta(days=200):
             day = day.replace(year=today.year - 1)
         return m, day
     return None, None
 
 
 async def redraw_posted(sess: str) -> tuple:
-    """Draws this session's posted roster again from the sheet and swaps the picture into the same message.
-    Returns (a line saying how it went - starts with ✅ or ⚠️, the message or None, its day or None)."""
     msg, day = await find_posted_roster(sess)
     if not msg:
         return f"⚠️ {sess}: no posted roster found in #{ROSTER_CHANNEL}.", None, None
@@ -9979,7 +9123,6 @@ async def redraw_posted(sess: str) -> tuple:
 
 
 def spots_by_person(lay: "Layout") -> dict:
-    """{key: set of where they are} - flight slots (Guide / Command / Shadow) and MID boxes."""
     out = {}
     for f in lay.flights:
         for s in f["slots"]:
@@ -9993,13 +9136,10 @@ def spots_by_person(lay: "Layout") -> dict:
 
 
 import contextvars
-_skip_excused = contextvars.ContextVar("skip_excused", default=False)   # (a Superflight Admin's /skip: 'Excused')
-_skip_inter = contextvars.ContextVar("skip_inter", default=None)        # (who pressed skip - offered 'ask to be excused')
-_skip_reason = contextvars.ContextVar("skip_reason", default="")        # (typed in the skip form: sent as a request)
+_skip_excused = contextvars.ContextVar("skip_excused", default=False)
+_skip_inter = contextvars.ContextVar("skip_inter", default=None)
+_skip_reason = contextvars.ContextVar("skip_reason", default="")
 
-# ---- asking for an excused late call-out: the person types why, Superflight Admin gets it in the log channel with
-# Excuse / Don't excuse buttons (they keep working after a restart); the answer goes on the Accountability tab and
-# the person is DMed it.
 EXCUSE_REQ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "excuse_requests.json")
 
 
@@ -10016,8 +9156,6 @@ def _save_excuse_reqs(d: dict):
         json.dump(d, fh, indent=1)
 
 
-# the "called out late" posts in #accountability-issues, remembered so an EXCUSED one can be taken down - an
-# excused late call-out isn't announced as a late call-out (excused at the skip = never posted at all)
 LATE_POSTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "late_posts.json")
 
 
@@ -10035,7 +9173,7 @@ def _late_key(name: str, sess: str, day: dt.date) -> str:
 
 def remember_late_post(name: str, sess: str, day: dt.date, msg) -> None:
     d = _late_posts()
-    cutoff = (dt.datetime.now(TZ).date() - dt.timedelta(days=40)).isoformat()   # (old ones forgotten)
+    cutoff = (dt.datetime.now(TZ).date() - dt.timedelta(days=40)).isoformat()
     d = {k: v for k, v in d.items() if k.split("|")[-1] >= cutoff}
     d[_late_key(name, sess, day)] = {"ch": msg.channel.id, "msg": msg.id, "name": untag(name)}
     with _save_open(LATE_POSTS_FILE, "w", encoding="utf-8") as fh:
@@ -10043,7 +9181,6 @@ def remember_late_post(name: str, sess: str, day: dt.date, msg) -> None:
 
 
 async def drop_late_post(name: str, sess: str, day: dt.date) -> bool:
-    """Takes down the #accountability-issues post for this (now excused) late call-out. True if it did."""
     d = await asyncio.to_thread(_late_posts)
     rec = d.pop(_late_key(name, sess, day), None)
     if not rec:
@@ -10059,7 +9196,6 @@ async def drop_late_post(name: str, sess: str, day: dt.date) -> bool:
 
 
 def excused_late_callouts() -> list:
-    """[(name, session, day)] of late call-outs marked Excused on the Accountability tab that still have a post up."""
     posts = _late_posts()
     if not posts:
         return []
@@ -10075,7 +9211,6 @@ def excused_late_callouts() -> list:
 
 
 def acc_set_callout(name: str, sess: str, day: dt.date, val: str) -> bool:
-    """Sets the Excused? box of this person's late call-out for that session and day. True if it was found."""
     ws = acc_tab()
     g = ws.get_all_values()
     want = f"{day.month}/{day.day}/{day.year}"
@@ -10089,7 +9224,6 @@ def acc_set_callout(name: str, sess: str, day: dt.date, val: str) -> bool:
 
 
 class ExcuseDecisionButton(discord.ui.DynamicItem[discord.ui.Button], template=r"excdec:(?P<act>y|n):(?P<rid>[0-9a-f]+)"):
-    """On an excuse request in the log channel: Excuse / Don't excuse (Superflight Admin only)."""
 
     def __init__(self, act: str, rid: str):
         yes = act == "y"
@@ -10114,7 +9248,6 @@ class ExcuseDecisionButton(discord.ui.DynamicItem[discord.ui.Button], template=r
 
 
 async def decide_excuse(rid: str, yes: bool, by: str) -> str:
-    """Excuse (or not) a late call-out request: the Accountability tab, the request message in #logs, a DM."""
     reqs = await asyncio.to_thread(_excuse_reqs)
     r = reqs.get(rid)
     if not r or r.get("decided"):
@@ -10125,7 +9258,7 @@ async def decide_excuse(rid: str, yes: bool, by: str) -> str:
             found = await asyncio.to_thread(acc_set_callout, r["name"], r["sess"], day, "Excused" if yes else "Unexcused")
         r.update(decided="excused" if yes else "not excused", by=by)
         await asyncio.to_thread(_save_excuse_reqs, reqs)
-        if yes:   # excused: the "called out late" post in #accountability-issues comes down
+        if yes:
             await drop_late_post(r["name"], r["sess"], day)
         verdict = (f"✅ **Excused** by {by}, no strike" if yes else f"❌ **Not excused** by {by}, it counts as a strike")
         try:
@@ -10151,7 +9284,6 @@ async def decide_excuse(rid: str, yes: bool, by: str) -> str:
 
 
 async def send_excuse_request(name: str, sess: str, day: dt.date, reason: str, asked_by: str) -> bool:
-    """Posts the request in the log channel (pinging Superflight Admin) with the two buttons."""
     import secrets
     g = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
     ch = find_channel(g, LOG_CHANNEL_NAME) if g else None
@@ -10173,7 +9305,7 @@ async def send_excuse_request(name: str, sess: str, day: dt.date, reason: str, a
                       allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=True))
         reqs = await asyncio.to_thread(_excuse_reqs)
         if rid in reqs:
-            reqs[rid].update(msg=str(msg.id), ch=str(ch.id))   # (so the website's queue can update this message)
+            reqs[rid].update(msg=str(msg.id), ch=str(ch.id))
             await asyncio.to_thread(_save_excuse_reqs, reqs)
         return True
     except discord.HTTPException as e:
@@ -10182,7 +9314,6 @@ async def send_excuse_request(name: str, sess: str, day: dt.date, reason: str, a
 
 
 def excuse_ask_view(name: str, sess: str, day: dt.date, owner: int) -> discord.ui.View:
-    """Under a late call-out: '🙏 Ask to be excused' - a box to type why."""
     v = discord.ui.View(timeout=3600)
     b = discord.ui.Button(label="Ask to be excused", emoji="🙏", style=discord.ButtonStyle.primary)
 
@@ -10204,31 +9335,27 @@ def excuse_ask_view(name: str, sess: str, day: dt.date, owner: int) -> discord.u
 
 
 async def late_callout(sess: str, day: dt.date, who: str, before: dict | None):
-    """Someone just skipped a session whose roster was ALREADY posted (a late call-out): #accountability-issues
-    is told, the posted picture is redrawn from the sheet in the same message, and everyone the skip moved into a
-    new spot gets a DM with it. before = spots_by_person from before the skip (None = nobody DMed)."""
     rec = posted_rosters().get(sess)
     if not rec or rec.get("day") != day.isoformat():
-        # nothing remembered for this day (e.g. posted before the bot kept a record): look in #rosters
         _, posted_day = await find_posted_roster(sess)
         if posted_day != day:
-            return   # not posted yet (or an older roster) - a normal skip
+            return
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
     ch = find_channel(guild, NOTICE_CHANNEL) if guild else None
-    if ch and not _skip_excused.get():   # (an excused one isn't announced as a late call-out)
+    if ch and not _skip_excused.get():
         try:
             posted_ = await ch.send(f"⚠️ **{untag(who)}** called out of SuperFlight late: **{sess}, {day_text(day)}** "
                                     "(after the roster was posted).", allowed_mentions=discord.AllowedMentions.none())
             await asyncio.to_thread(remember_late_post, who, sess, day, posted_)
         except discord.HTTPException as e:
             print("couldn't post the late call-out:", repr(e))
-    try:   # and on the sheet's Accountability tab (Excused? left for an admin to fill in)
+    try:
         async with write_lock:
-            exc = "Excused" if _skip_excused.get() else ""   # (a Superflight Admin said it's excused)
+            exc = "Excused" if _skip_excused.get() else ""
             await asyncio.to_thread(log_accountability, day, sess, untag(who), ACC_LATE_CALL, exc, "Roster Bot")
     except Exception as e:
         await alert(f"Couldn't log {untag(who)}'s late call-out on the {ACC_TAB} tab", e)
-    try:   # asking for it to be excused
+    try:
         if not _skip_excused.get():
             req_inter, reason = _skip_inter.get(), (_skip_reason.get() or "").strip()
             asker = getattr(getattr(req_inter, "user", None), "display_name", "") or untag(who)
@@ -10253,7 +9380,6 @@ async def late_callout(sess: str, day: dt.date, who: str, before: dict | None):
             moved = [(lay.by_key[k]["name"] if k in lay.by_key else k, spots)
                      for k, spots in spots_by_person(lay).items()
                      if spots != before.get(k, set()) and k != key(untag(who))]
-            # each person moved into a new spot gets a DM (not a message in #rosters)
             no_dm = []
             for nm, spots in moved:
                 uid = await asyncio.to_thread(linked_user, nm)
@@ -10269,15 +9395,13 @@ async def late_callout(sess: str, day: dt.date, who: str, before: dict | None):
                     no_dm.append(f"{nm} → {where_}")
             if no_dm:
                 await log_change(f"⚠️ Couldn't DM (not linked / DMs closed) about the {sess} change: " + "; ".join(no_dm))
-    await log_change(("⏰ Excused call-out" if _skip_excused.get() else "⏰ Late call-out")   # (no admin ping)
+    await log_change(("⏰ Excused call-out" if _skip_excused.get() else "⏰ Late call-out")
                      + f": {untag(who)} ({sess}): "
                      + ("roster updated" if line.startswith("✅") else f"posted roster NOT updated: {line}")
                      + (f", {len(tagged)} moved (DMed)" if tagged else ""))
 
 
 async def update_posted_roster(inter: discord.Interaction, sessions: list):
-    """/roster → Update the posted roster: draws the roster again from the sheet as it is now and swaps the new
-    picture into the message already posted in #rosters (same message - nobody is pinged again)."""
     await inter.response.defer(ephemeral=True)
     lines = [(await redraw_posted(sess))[0] for sess in sessions]
     note = "\n".join(lines)
@@ -10287,8 +9411,6 @@ async def update_posted_roster(inter: discord.Interaction, sessions: list):
 
 
 def tabs_for_day(day: dt.date, sessions: list) -> list:
-    """[(session, tab title)] holding that day's roster now: the dated tabs before the rollover, the real
-    Morning / Afternoon tabs once it's that day's roster. [] if it's neither (a day that's passed)."""
     tabs, out = next_tabs(), []
     for s in sessions:
         if s in tabs and tabs[s][1] == day:
@@ -10300,9 +9422,6 @@ def tabs_for_day(day: dt.date, sessions: list) -> list:
 
 class PostRosterButton(discord.ui.DynamicItem[discord.ui.Button],
                        template=r"postroster:(?P<day>\d{4}-\d{2}-\d{2}):(?P<sess>[A-Za-z,]+)"):
-    """'Post the roster' under the Superflight Admin ping: draws that day's roster and posts it in #✦rosters
-    (or DMs the preview while ROSTER_POST=preview). Keeps working after a restart (the day / sessions are in
-    the button's id)."""
 
     def __init__(self, day: str, sess: str):
         super().__init__(discord.ui.Button(label="Post the roster", emoji="📸", style=discord.ButtonStyle.success,
@@ -10324,17 +9443,15 @@ class PostRosterButton(discord.ui.DynamicItem[discord.ui.Button],
         note = await send_roster_pictures(tabs, day, f"Post button, pressed by {inter.user.display_name}")
         await inter.followup.send(note, ephemeral=True)
         await log_change(f"{note}, by {inter.user.display_name}")
-        if ROSTER_POST == "channel" and not note.startswith("⚠️"):   # posted for real: the button is done
+        if ROSTER_POST == "channel" and not note.startswith("⚠️"):
             try:
                 await inter.message.edit(content=f"{inter.message.content}\n✅ Posted by {inter.user.display_name}",
                                          view=None)
             except discord.HTTPException:
                 pass
-            # (the next day's Skip panel goes up by itself after the rollover - auto_skip_panel)
 
 
 async def log_channel():
-    """The channel the log webhook posts in (the bot posts the Post button there itself - a webhook can't)."""
     if not LOG_WEBHOOK:
         return None
     if not _log_ch.get("id"):
@@ -10348,26 +9465,19 @@ _log_ch = {}
 
 
 def next_roster_day():
-    """The day the dated (next day's) roster tabs are for right now, or None if there are none."""
     tabs = next_tabs()
     return min((d for _, d in tabs.values()), default=None)
 
 
 def day_rolled(day: dt.date) -> bool:
-    """Has that day's dated tab been moved onto the real roster (no dated tab for it any more)?"""
     return not any(d == day for _, d in next_tabs().values())
 
 
 async def skip_panel_expiry_loop():
-    """Every 30 s: Skip panels whose 'take the buttons away at' time has come lose their buttons. Kept in
-    skippanel_expiry.json, so a restart doesn't forget them (a time missed while the bot was down is done
-    as soon as it's back)."""
     while True:
         try:
             items, now, keep, runs = panel_expiries(), dt.datetime.now(TZ), [], {}
             for it in items:
-                # a panel that stays up past its auto-assign (the automatic one: auto-assign 6 PM the evening
-                # before, buttons until the Morning push): its auto-assign runs at assign_at, once, panel untouched
                 if it.get("assign_at") and not it.get("assigned") and it.get("autoassign") \
                         and dt.datetime.fromisoformat(it["assign_at"]) <= now:
                     it = {**it, "assigned": True}
@@ -10380,20 +9490,18 @@ async def skip_panel_expiry_loop():
                 if dt.datetime.fromisoformat(it["at"]) > now:
                     keep.append(it)
                     continue
-                it = {**it, "label": when_text(dt.datetime.fromisoformat(it["at"]))}   # (said as of now, not posting)
+                it = {**it, "label": when_text(dt.datetime.fromisoformat(it["at"]))}
                 try:
                     await close_skip_panel(it)
                     await log_change(f"⏹️ Skip buttons in <#{it['channel']}> taken away ({it['label']})")
                 except (discord.NotFound, discord.Forbidden) as e:
-                    # the panel was deleted (or can't be seen): it's gone, so no auto-assign for it either
                     print("skip panel expiry: message gone / not allowed:", repr(e))
                     continue
                 except Exception as e:
                     print("skip panel expiry failed, trying again:", repr(e))
                     keep.append(it)
                     continue
-                if it.get("autoassign") and not it.get("assign_at"):   # (assign_at: it already ran at that time)
-                    # panels closing together for the same day: ONE auto-assign (and one Post the roster button)
+                if it.get("autoassign") and not it.get("assign_at"):
                     k = (it.get("fill_day"), bool(it.get("next_only")))
                     if k in runs:
                         runs[k]["autoassign"] = [s for s in SESSIONS if s in runs[k]["autoassign"]
@@ -10404,30 +9512,19 @@ async def skip_panel_expiry_loop():
                 save_panel_expiries(keep)
             for it in runs.values():
                 await after_panel_assign(it)
-            await run_auto_posts()   # rosters whose automatic post time has come
+            await run_auto_posts()
         except Exception as e:
             print("skip panel expiry loop:", repr(e))
         await asyncio.sleep(30)
 
 
-# ------------------------------------------------------------- next day's rosters: 'Morning 11/13/2026' tabs
-# Beside Morning and Afternoon there's a full roster tab for the next marching day of each: 'Morning 11/13/2026'
-# and 'Afternoon 11/13/2026' - a copy of the real tab (same layout and formatting), filled in ahead of time by hand
-# or with the skip panel's Next day buttons. Its roster table (names, roles, school house, Status) follows the
-# real tab every minute; what's day-specific (flight slots, Training?, MID boxes, the Standby box, Skipping /
-# Standby ticks, the date) is its own.
-# At NEXT_ROLL (Central) the evening before - Sunday to Thursday, never Friday or Saturday - that day-specific part
-# is copied onto the real Morning / Afternoon tab ('it becomes today'), and the dated tab is replaced - in the
-# same tab position - by a fresh blank copy for the following marching day (Sunday evening: Monday's comes in).
-NEXT_TAB = "next day's roster"   # (how messages refer to the dated tabs)
-OLD_NEXT_TAB = "Next Day"        # the earlier single checkbox tab - its ticks are carried over, then it's removed
+NEXT_TAB = "next day's roster"
+OLD_NEXT_TAB = "Next Day"
 NEXT_ROLL = dt.time(19, 30)
 NEXT_ROLL_TEXT = "7:30 PM"
 
-# The Communication tab's times can be changed from the website (Settings -> Bot settings): the two Auto Push
-# times and the Roster Rollover time. Saved here and applied at startup; the sheet's labels follow.
 COMM_TIMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comm_times.json")
-COMM_TIME_RANGES = {   # (earliest, latest) allowed - keeps the day's order: post 6:30 PM < rollover, pushes in the day
+COMM_TIME_RANGES = {
     "push_Morning": ((4, 0), (11, 59)), "push_Afternoon": ((11, 0), (18, 0)), "roll": ((18, 45), (23, 45))}
 
 
@@ -10436,7 +9533,6 @@ def hm_text(h: int, m: int) -> str:
 
 
 def parse_hm(text: str):
-    """'6:50 AM' / '6:50am' / '18:30' / '7 pm' -> (h, m), or None."""
     t = re.sub(r"\s+", "", (text or "").strip().lower()).replace(".", "")
     mt = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?(am|pm)?", t)
     if not mt:
@@ -10456,7 +9552,6 @@ def comm_times_now() -> dict:
 
 
 def apply_comm_times(d: dict):
-    """Puts saved times into effect (PUSH_TIMES, NEXT_ROLL and the Rollover box's label / note)."""
     global NEXT_ROLL, NEXT_ROLL_TEXT, ROLL_LABEL, ROLL_NOTE
     for s in PUSH_TIMES:
         v = d.get(f"push_{s}")
@@ -10473,7 +9568,6 @@ def apply_comm_times(d: dict):
 
 
 def save_comm_times(changes: dict) -> list:
-    """{key: (h, m)} -> saved, applied, and the Communication tab's labels updated. Lines for the reply."""
     try:
         with open(COMM_TIMES_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -10491,8 +9585,8 @@ def save_comm_times(changes: dict) -> list:
         json.dump(d, fh, indent=1)
     apply_comm_times(d)
     ws, _ = ensure_links_tab()
-    ensure_push_settings(ws)   # (the Auto Push labels show the new times)
-    ensure_roll_box(ws)        # (the Rollover label / note too)
+    ensure_push_settings(ws)
+    ensure_roll_box(ws)
     _push_cache["t"] = 0
     return lines
 
@@ -10508,15 +9602,11 @@ NEXT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "next_day.j
 NEXT_TITLE_RE = re.compile(r"^(Morning|Afternoon) (\d{1,2})/(\d{1,2})/(\d{4})$")
 
 
-# Skipped days (no SuperFlight - a holiday...): added with /roster → No SuperFlight on a day. They're treated
-# like a weekend day: no rollover into them, no Skip panel / auto-assign / auto-post / push for them. Nothing is
-# announced (the announce command does that if needed).
 OFF_DAYS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "off_days.json")
 _off = {"mtime": None, "data": {"days": []}}
 
 
 def off_state() -> dict:
-    """{'days': [ISO dates with no SuperFlight at all], 'half': ['2026-11-25|Afternoon' - only that session off]}."""
     try:
         mt = os.path.getmtime(OFF_DAYS_FILE)
     except OSError:
@@ -10533,10 +9623,10 @@ def off_state() -> dict:
 
 
 def save_off_state(s: dict):
-    cut = (dt.datetime.now(TZ).date() - dt.timedelta(days=14)).isoformat()   # old days drop off
+    cut = (dt.datetime.now(TZ).date() - dt.timedelta(days=14)).isoformat()
     days = {d for d in s.get("days", []) if d >= cut}
     half = {h for h in s.get("half", []) if h.split("|")[0] >= cut and h.split("|")[0] not in days}
-    for d in {h.split("|")[0] for h in half}:   # both sessions off = the whole day
+    for d in {h.split("|")[0] for h in half}:
         if all(f"{d}|{x}" in half for x in SESSIONS):
             days.add(d)
             half -= {f"{d}|{x}" for x in SESSIONS}
@@ -10547,7 +9637,6 @@ def save_off_state(s: dict):
 
 
 def session_off(d, sess: str) -> bool:
-    """No SuperFlight for this session that day (the whole day skipped, or just this session)."""
     ds = d.isoformat() if hasattr(d, "isoformat") else str(d)
     st = off_state()
     return ds in st["days"] or f"{ds}|{sess}" in st["half"]
@@ -10557,9 +9646,6 @@ _SESS_WORD = {"morning": "Morning", "am": "Morning", "afternoon": "Afternoon", "
 
 
 def parse_off_range(text: str):
-    """'11/26', '11/26 afternoon', '11/25/2026 afternoon - 11/29/2026', '11/25 - 11/27 morning' ->
-    ([(date, session or None = both)], error). A range's first day with 'afternoon' = only its Afternoon off, its last
-    day with 'morning' = only its Morning off; no session = both. Weekends are left out."""
     parts = re.split(r"\s+(?:-|–|—|to|through|thru|until)\s+", (text or "").strip(), maxsplit=1, flags=re.I)
 
     def one(t):
@@ -10602,12 +9688,10 @@ def off_days() -> set:
 
 
 def is_march_day(d: dt.date) -> bool:
-    """A weekday that isn't a skipped day."""
     return d.weekday() < 5 and d.isoformat() not in off_days()
 
 
 def next_weekday(d: dt.date) -> dt.date:
-    """The next marching day after d (skips weekends and skipped days)."""
     off = off_days()
     for _ in range(60):
         d += dt.timedelta(days=1)
@@ -10617,11 +9701,6 @@ def next_weekday(d: dt.date) -> dt.date:
 
 
 def roster_day(now=None) -> dt.date:
-    """The marching day the Morning / Afternoon roster is for right now: the latest marching day whose rollover
-    (NEXT_ROLL the evening before it) has happened. Mon-Thu: today until NEXT_ROLL, then tomorrow. No rollover
-    into a weekend / skipped day: Friday's roster stays on Morning / Afternoon (and Monday's on the dated tabs)
-    all weekend, until NEXT_ROLL on Sunday - the evening before Monday. A skipped Wednesday: Tuesday's roster
-    stays until 7:30 PM Wednesday, then Thursday's comes in."""
     now = now or dt.datetime.now(TZ)
     d = now.date() if now.time() < NEXT_ROLL else now.date() + dt.timedelta(days=1)
     off = off_days()
@@ -10633,14 +9712,11 @@ def roster_day(now=None) -> dt.date:
 
 
 def roster_is_past(now=None) -> bool:
-    """The weekend: Morning / Afternoon still hold Friday's roster, a day that's over - skipping 'today' then
-    means the next marching day (the dated tabs) instead."""
     now = now or dt.datetime.now(TZ)
     return roster_day(now) < now.date()
 
 
 def next_day_date(now=None) -> dt.date:
-    """The day the dated tabs are for: the marching day after the roster's day."""
     return next_weekday(roster_day(now))
 
 
@@ -10666,13 +9742,11 @@ def save_next_state(s: dict):
 
 
 def kept_skips(sess: str) -> set:
-    """Keys of the people who came over from the next day's roster as Skipping (so /reset leaves their box)."""
     a = next_state().get("applied", {})
     return {key(n) for n in a.get(sess, [])} if a.get("date") == roster_day().isoformat() else set()
 
 
 def forget_tab(title: str):
-    """A tab was deleted: drop everything the bot keeps about it."""
     _tabs.pop(title, None)
     _fmt_cache.pop(title, None)
     with MIRROR.lock:
@@ -10680,7 +9754,6 @@ def forget_tab(title: str):
 
 
 def next_tabs() -> dict:
-    """{session: (worksheet, date)} for the dated tabs on the sheet now."""
     out = {}
     for ws in book.worksheets():
         m = NEXT_TITLE_RE.match(ws.title)
@@ -10703,7 +9776,6 @@ def load_tab(title: str):
 
 
 def date_cell(grid):
-    """(row, col) of the roster date (a 'Date' label's value, or a date like 11/5/26 in the top rows), or None."""
     for r in range(min(4, len(grid))):
         for c, v in enumerate(grid[r]):
             t = str(v).strip()
@@ -10715,12 +9787,10 @@ def date_cell(grid):
 
 
 def date_value(d: dt.date, like: str) -> str:
-    """The date written the way the tab already writes it (11/13/26 or 11/13/2026)."""
     return f"{d.month}/{d.day}/{d.year}" if re.search(r"/\d{4}\b", like or "") else f"{d.month}/{d.day}/{d.year % 100:02d}"
 
 
 def write_cells(ws, lay: Layout, cells: dict):
-    """{(row, col): value} -> the tab, only the cells that actually change (checkboxes: '' = unticked)."""
     def same(a, b):
         a, b = as_text(a).upper(), as_text(b).upper()
         return a == b or {a, b} <= {"", "FALSE"}
@@ -10731,7 +9801,6 @@ def write_cells(ws, lay: Layout, cells: dict):
 
 
 def slot_keys(lay: Layout) -> dict:
-    """(flight, hall, position, n-th of that position in the flight) -> slot, so two copies of a tab line up."""
     out = {}
     for f in lay.flights:
         seen = collections.Counter()
@@ -10742,7 +9811,6 @@ def slot_keys(lay: Layout) -> dict:
 
 
 def spot_keys(lay: Layout) -> dict:
-    """MID boxes + STANDBY / FILL IN boxes: (box, n-th cell) -> (row, col, name)."""
     out = {}
     for grp in lay.groups:
         for i, s in enumerate(grp["slots"]):
@@ -10754,8 +9822,6 @@ def spot_keys(lay: Layout) -> dict:
 
 
 def day_cells(src: Layout, dst: Layout, d: dt.date | None = None) -> dict:
-    """{(row, col): value} that makes dst's day-specific part match src's (src=None: blank, for day d):
-    flight slot names + Training?, MID / Standby box cells, the Skipping / Standby ticks, the date."""
     out = {}
     srcs = slot_keys(src) if src else {}
     for k, s in slot_keys(dst).items():
@@ -10771,11 +9837,8 @@ def day_cells(src: Layout, dst: Layout, d: dt.date | None = None) -> dict:
         o = src.by_key.get(key(m["name"])) if src else None
         if "skip" in dst.cols:
             out[(m["row"], dst.cols["skip"])] = bool(o and o["skip"])
-        # Standby lasts from day to day (it's kept in step between the two tabs - sync_next_roster), so it's
-        # left as it is - except someone skipping that day comes off Standby, like /skip does
         if "standby" in dst.cols and o and o["skip"]:
             out[(m["row"], dst.cols["standby"])] = False
-    # the Jodies box: emptied (a new blank day), or what was typed on src moves over
     first, jcells = dst.jodies_cells()
     for rc in jcells:
         out[rc] = ""
@@ -10791,18 +9854,10 @@ def day_cells(src: Layout, dst: Layout, d: dt.date | None = None) -> dict:
 
 
 def sync_next_roster(main: Layout, ws_n, nxt: Layout, ws_m=None) -> bool:
-    """Keeps the dated tab in step with the real one:
-    - its roster table follows the real one: same rows, names, roles, school house, Status (/status, /addcert,
-      /rope, /set, /changehall, /trainee all change the real tab - this carries them over)
-    - Standby lasts from day to day, so it's kept the same on both tabs both ways: ticked / unticked on either
-      one -> the other follows (people Skipping on the dated tab are left out of this)
-    - its Skipping ticks stay its own (that day)
-    - a name in a slot / MID spot / Standby box there gets the roster's current tags ('Luna [G]' -> 'Luna [Y]')
-    Returns True if it wrote."""
     off = nxt.roster_top - main.roster_top
     cols = [k for k in ("name", "role", "house", "status", "skip", "standby") if k in main.cols and k in nxt.cols]
     st = next_state()
-    seen = st.get("standby", {}).get(main.session, {})   # what Standby was the last time both agreed
+    seen = st.get("standby", {}).get(main.session, {})
     main_cells, cells, agreed = {}, {}, {}
     for r in range(main.roster_top, max(main.next_roster_row, nxt.next_roster_row - off)):
         m = next((x for x in main.roster if x["row"] == r), None)
@@ -10814,16 +9869,15 @@ def sync_next_roster(main: Layout, ws_n, nxt: Layout, ws_m=None) -> bool:
                 v = bool(o and o["standby"])
                 if m and not (o and o["skip"]):
                     k_, mv = key(m["name"]), bool(m["standby"])
-                    last = seen.get(k_)   # None = never synced (a new tab / new person): the real tab wins
+                    last = seen.get(k_)
                     if o is not None and last is not None and v != last and mv == last and ws_m is not None:
-                        main_cells[(m["row"], main.cols["standby"])] = v   # changed on the dated tab -> real tab
+                        main_cells[(m["row"], main.cols["standby"])] = v
                     else:
-                        v = mv                                             # the real tab's (it changed, or both same)
+                        v = mv
                     agreed[k_] = v
             else:
                 v = cell(main.grid, r, main.cols[k]) if m else ""
             cells[(r + off, nxt.cols[k])] = v
-    # names in slots / boxes on the dated tab: the roster's current spelling and tags (eval tags kept)
     for s in [x for f in nxt.flights for x in f["slots"]] + [x for g in nxt.groups for x in g["slots"]]:
         nm = s["name"]
         m = main.by_key.get(key(nm)) if nm else None
@@ -10831,7 +9885,7 @@ def sync_next_roster(main: Layout, ws_n, nxt: Layout, ws_m=None) -> bool:
             want = eval_tagged(m["name"], eval_tag(nm)) if eval_tag(nm) else m["name"]
             if want != nm:
                 cells[(s["row"], s.get("name_col", s.get("col")))] = want
-        elif nm and key(nm) in nxt.by_key:   # taken off the roster (/trainee remove): out of the planned spot too
+        elif nm and key(nm) in nxt.by_key:
             cells[(s["row"], s.get("name_col", s.get("col")))] = ""
     for _, cl in nxt.reserve:
         for r, c in cl:
@@ -10844,12 +9898,11 @@ def sync_next_roster(main: Layout, ws_n, nxt: Layout, ws_m=None) -> bool:
     if not write_cells(ws_n, nxt, cells):
         return wrote
     if main.next_roster_row - main.roster_top != nxt.next_roster_row - nxt.roster_top:
-        fix_roster_tab(ws_n)   # rows added / taken away: their checkboxes and borders
+        fix_roster_tab(ws_n)
     return True
 
 
 def make_next_tab(sess: str, d: dt.date, index: int | None = None):
-    """A fresh copy of the real tab for day d, blanked, at this tab position (default: right after the real tab)."""
     main = tab(sess)
     ws = book.duplicate_sheet(main.id, insert_sheet_index=main.index + 1 if index is None else index,
                               new_sheet_name=next_title(sess, d))
@@ -10860,8 +9913,6 @@ def make_next_tab(sess: str, d: dt.date, index: int | None = None):
 
 
 def roll_over(sess: str, ws_n, day: dt.date, new_day: dt.date) -> str:
-    """The dated tab's day has come: its day-specific part goes onto the real tab, then the dated tab is
-    replaced by a blank one for new_day in the same position. Returns a line for the log."""
     ws_m, lay_m = load_tab(sess)
     _, lay_n = load_tab(ws_n.title)
     n = write_cells(ws_m, lay_m, day_cells(lay_n, lay_m))
@@ -10873,7 +9924,7 @@ def roll_over(sess: str, ws_n, day: dt.date, new_day: dt.date) -> str:
     forget_tab(ws_n.title)
     make_next_tab(sess, new_day, index)
     st = next_state()
-    now_day = roster_day().isoformat()   # (the day the real tab is for now - also after a late rollover)
+    now_day = roster_day().isoformat()
     applied = st.get("applied", {}) if st.get("applied", {}).get("date") == now_day else {}
     save_next_state({**st, "applied": {**applied, "date": now_day, sess: skipping}})
     return (f"**{sess}:** {slotted} spots filled from {ws_n.title}" + (f" · Skipping: {', '.join(skipping)}"
@@ -10881,7 +9932,6 @@ def roll_over(sess: str, ws_n, day: dt.date, new_day: dt.date) -> str:
 
 
 def carry_old_next_tab(tabs: dict) -> list:
-    """The earlier single 'Next Day' tab: its ticks become Skipping on the dated tabs, then it's deleted."""
     try:
         old = book.worksheet(OLD_NEXT_TAB)
     except gspread.exceptions.WorksheetNotFound:
@@ -10903,8 +9953,6 @@ def carry_old_next_tab(tabs: dict) -> list:
 
 
 def sync_next_day() -> list:
-    """Every minute: the dated tabs exist for the next marching day, follow the real roster table, and roll over
-    at NEXT_ROLL. Returns lines for the log channel (empty = nothing worth saying)."""
     notes, today, target = [], roster_day(), next_day_date()
     tabs = next_tabs()
     rolling, late = rollover_on(), False
@@ -10913,12 +9961,12 @@ def sync_next_day() -> list:
         if ws_n is None:
             make_next_tab(sess, target)
             notes.append(f"🗂️ Made the {next_title(sess, target)} tab (the next day's roster)")
-        elif d <= today and is_march_day(d):   # its day has come (or passed - the bot was down / rollover off)
+        elif d <= today and is_march_day(d):
             if not rolling:
-                continue   # Roster Rollover unticked: everything stays as it is
+                continue
             late = late or d < today
             notes.append(roll_over(sess, ws_n, d, target))
-        elif d != target:   # a skipped day was added (its tab is for a day off) or taken off again
+        elif d != target:
             index = ws_n.index
             book.del_worksheet(ws_n)
             forget_tab(ws_n.title)
@@ -10938,7 +9986,7 @@ def sync_next_day() -> list:
                         f"new blank tabs are up for **{day_text(target)}**"
                         + (" (late: the rollover was off or the bot was down at the time)" if late else ""))
     save_next_state({**next_state(), "date": min((d for _, d in tabs.values()), default=target).isoformat()})
-    data = load_all()   # (from the local copy - no extra Google reads)
+    data = load_all()
     for sess, (ws_n, _) in tabs.items():
         _, lay_n = load_tab(ws_n.title)
         if sess in data:
@@ -10948,8 +9996,6 @@ def sync_next_day() -> list:
 
 
 def mark_on(title: str, names: list) -> list:
-    """Skipping ticked (Standby unticked) for these people on a dated tab, and they come out of any slot / MID
-    spot / Standby box there. Returns where they came out of."""
     ws, lay = load_tab(title)
     cells, out = {}, []
     for n in names:
@@ -10976,8 +10022,6 @@ def mark_on(title: str, names: list) -> list:
 
 
 def mark_next_day(name: str, sessions: list) -> tuple:
-    """Marks this person Skipping on the next day's roster for these sessions. Returns (day, where they came
-    out of, sessions they aren't on)."""
     tabs = next_tabs()
     out, missing, day = [], [], None
     for s in sessions:
@@ -10993,8 +10037,6 @@ def mark_next_day(name: str, sessions: list) -> tuple:
 
 
 async def ask_skip_next(inter: discord.Interaction, session: str, day: dt.date | None = None):
-    """A 'Next day: skip ...' button: 'Mark you for <day>?' privately, then Skipping on the dated tab(s).
-    day = the panel's own day (a panel is for one day all the way to its 6:50 AM close)."""
     me = await my_name(inter)
     if not me:
         return await inter.response.send_message(
@@ -11003,21 +10045,17 @@ async def ask_skip_next(inter: discord.Interaction, session: str, day: dt.date |
     if day is None:
         st = next_state()
         day = dt.date.fromisoformat(st["date"]) if st.get("date") else next_day_date()
-    if day == roster_day():   # that day is the real roster now (after the 7:30 PM rollover): a normal skip for it
+    if day == roster_day():
         return await ask_skip_me(inter, session, "skip panel", offer_next=False)
     what = "Morning and Afternoon" if session == "Both" else session
 
-    async def go(i):   # (ok_view already answered the press)
+    async def go(i):
         await skip_day_run(i, me, session, day, f"the Skip panel, {day.strftime('%A')} button")
     await inter.response.send_message(f"Mark **{me}** as skipping **{what}** on **{day_text(day)}**?",
                                       view=ok_view("Yes, mark me", go, inter.user.id), ephemeral=True)
 
 
 async def skip_day_run(i: discord.Interaction, me: str, session: str, day: dt.date, source: str):
-    """Skipping for THAT day - never another (the interaction is already answered; replies are followups).
-    The day is the real roster now: a normal /skip. The next day's tabs, roster not posted yet: Skipping on them.
-    Already posted: a late call-out on that day's tabs (refill, picture, notice). That day's tab can't be found:
-    nothing changes. (a Skip Thursday press that fell through to a plain /skip skipped Wednesday.)"""
     sessions = list(SESSIONS) if session == "Both" else [session]
     what = "Morning and Afternoon" if session == "Both" else session
     you = "You're" if key(me) == key(await my_name(i) or "-") else f"**{me}** is"
@@ -11040,7 +10078,7 @@ async def skip_day_run(i: discord.Interaction, me: str, session: str, day: dt.da
         return
     async with write_lock:
         d, out, missing = await asyncio.to_thread(mark_next_day, me, sessions)
-    if d != day:   # (can't happen with the check above - but never say one day and mark another quietly)
+    if d != day:
         await alert(f"Skip for {me}: asked for {day}, marked {d}", RuntimeError("day mismatch"))
     msg = f"✅ {you} marked **Skipping {what}** on **{day_text(d)}** (the {NEXT_TAB})."
     if out:
@@ -11053,7 +10091,6 @@ async def skip_day_run(i: discord.Interaction, me: str, session: str, day: dt.da
 
 
 async def next_day_loop():
-    """Every minute: keeps the next day's roster tabs current and does the evening rollover (sync_next_day)."""
     await asyncio.sleep(40)
     while True:
         try:
@@ -11062,9 +10099,9 @@ async def next_day_loop():
             for n in notes:
                 print(n)
                 await log_change(n[:1900])
-            if any("filled from" in n for n in notes):   # a rollover just happened: the next Skip panel goes up
+            if any("filled from" in n for n in notes):
                 await auto_skip_panel()
-                try:   # once a day: Removed Trainers older than REMOVED_KEEP_DAYS are forgotten
+                try:
                     async with write_lock:
                         gone = await asyncio.to_thread(prune_removed)
                     if gone:
@@ -11075,23 +10112,23 @@ async def next_day_loop():
             beat("next day")
             await health_ok("next day", "The next day's roster tabs / rollover are working again")
             await check_rollover()
-            await post_pending_panels()   # Skip panels asked for before the rollover go up now
+            await post_pending_panels()
             try:
-                await eval_reminders()    # EVAL_REMIND_AT times: evals nobody ended yet
+                await eval_reminders()
             except Exception as e:
                 await alert("Eval reminders failed", e)
             try:
-                if await asyncio.to_thread(record_marches):   # 5 PM: who marched today (for fair training spots)
+                if await asyncio.to_thread(record_marches):
                     print("march log saved for today")
             except Exception as e:
                 print("couldn't save the march log:", repr(e))
             try:
-                await suggest_pairs(False)   # once a day: each free trainer gets a suggested trainee
-                await auto_pair_due()     # still unanswered half an hour before the rollover: the bot pairs them
+                await suggest_pairs(False)
+                await auto_pair_due()
             except Exception as e:
                 print("pair suggestions failed:", repr(e))
             try:
-                await expire_statuses()   # Statuses with an end date that passed: back to Good
+                await expire_statuses()
             except Exception as e:
                 await alert("Setting expired Statuses back to Good failed", e)
         except Exception as e:
@@ -11099,8 +10136,8 @@ async def next_day_loop():
             try:
                 due = any(d_ <= roster_day() for _, d_ in (await asyncio.to_thread(next_tabs)).values())
             except Exception:
-                due = False   # (can't tell - the watchdog still reports it if it keeps failing)
-            if due:   # it failed while a rollover is due - that's the one that matters tonight
+                due = False
+            if due:
                 await health_problem("next day", f"The {NEXT_ROLL_TEXT} rollover is due but failed - tomorrow's "
                                      "roster isn't on Morning / Afternoon yet.", e)
             await asyncio.sleep(240)
@@ -11108,8 +10145,6 @@ async def next_day_loop():
 
 
 async def check_rollover():
-    """After a good run: a dated tab whose day has come should have been rolled over by now. If it's still there
-    (and Roster Rollover is ticked - unticked is on purpose and already said in the log), something's wrong."""
     def due():
         if not rollover_on():
             return []
@@ -11124,9 +10159,7 @@ async def check_rollover():
 
 async def post_skip_panel(inter: discord.Interaction, kind: str, ch, until: str | None = None,
                           fill_day: str | None = None):
-    """fill_day = the day (ISO) to auto-assign when the buttons go away, or None. It needs a time to go away at:
-    without one the panel is still posted (the buttons just stay), and the reply says nothing will be assigned."""
-    when = parse_close_time(until) if until else None   # (was parse_when, which a later function took over)
+    when = parse_close_time(until) if until else None
     if until and not when:
         return await inter.response.send_message(
             f"Couldn't read **{until}** as a time. Try `6:30 AM`, `18:00` or `11/14 6:30 AM`. Nothing was posted.",
@@ -11149,14 +10182,11 @@ async def post_skip_panel(inter: discord.Interaction, kind: str, ch, until: str 
 
 
 def skip_panel_text(when) -> str:
-    """The Skip panel's message - kept short on purpose."""
     return "If you can't make it, use the buttons below." + (
         f" They go away at **{when_text(when)}**." if when else "")
 
 
 async def rewrite_skip_panels():
-    """Once at startup: Skip panels still up (with buttons) get the current short message (and the automatic ones
-    keep their buttons until that morning's push - extend_open_panels)."""
     if extend_open_panels():
         print("skip panels: kept open until the morning push")
     closes = {x.get("message"): x.get("at") for x in panel_expiries()}
@@ -11174,7 +10204,7 @@ async def rewrite_skip_panels():
                 e.description = want
                 await msg.edit(embed=e)
                 fixed += 1
-        except discord.NotFound:   # (deleted in Discord: stop trying it on every start)
+        except discord.NotFound:
             save_panel_registry([x for x in panel_registry() if x.get("message") != item.get("message")])
             print("skip panel gone from Discord - forgotten:", item.get("message"))
         except discord.HTTPException as ex:
@@ -11184,11 +10214,6 @@ async def rewrite_skip_panels():
 
 
 async def make_skip_panel(kind: str, ch, when, fill_day: str | None, assign_at=None):
-    """Posts a Skip panel in ch and remembers it (labels kept current; buttons taken away at `when`, then the
-    auto-assign of fill_day). assign_at = run that auto-assign at this time instead, while the buttons stay up
-    until `when` (the automatic panel: auto-assign 6 PM the evening before, buttons until the Morning push).
-    Returns (message, ', buttons go away at ...' for the replies). Raises discord.Forbidden if the bot can't
-    post there."""
     sessions = PANEL_KINDS.get(kind, PANEL_KINDS[list(PANEL_KINDS)[-1]])
     which = "Morning" if sessions == ("Morning",) else "Afternoon" if sessions == ("Afternoon",) else "a session"
     e = discord.Embed(title=f"Can't make SuperFlight{' ' + which if which != 'a session' else ''}?", color=0xE53E3E,
@@ -11201,8 +10226,6 @@ async def make_skip_panel(kind: str, ch, when, fill_day: str | None, assign_at=N
                                              **({"day": one_day} if one_day else {})}])
     closes = ""
     if when:
-        # auto-assign afterwards: the sessions the panel's buttons are for - Morning only = Morning, Afternoon only
-        # = Afternoon, anything with both (Both, Today and tomorrow, Tomorrow only) = both
         assign = [s for s in SESSIONS if s in sessions or "Both" in sessions] or list(SESSIONS)
         save_panel_expiries(panel_expiries() + [{"channel": ch.id, "message": msg.id, "at": when.isoformat(),
                                                  "label": when_text(when),
@@ -11244,7 +10267,7 @@ async def announce(inter: discord.Interaction, test: str | None = None):
         ], done, "/announce board")
 
     async def push_(i):
-        if test:   # (a test goes right away)
+        if test:
             return await ask_more(i, f"Push: DM only {untag(test)} (test)", [
                 ("session", "Which session?", SESSIONS, SESSIONS[0]),
             ], lambda b, v: push_run(b, pick(v["session"]), test), "Send", "/announce push")
@@ -11272,7 +10295,6 @@ async def announce(inter: discord.Interaction, test: str | None = None):
 
 
 async def edit_last_form(inter: discord.Interaction):
-    """/announce -> Edit the most recent announcement: a form with its text filled in."""
     items = posted_announcements()
     if not items:
         return await inter.response.send_message("The bot hasn't posted an announcement yet.", ephemeral=True)
@@ -11293,7 +10315,6 @@ DM_WHO = ["Everyone linked (/iam)", "Drill side", "AL side", "Marching Morning (
 
 
 def dm_targets(who: str, names: str) -> tuple:
-    """({discord id: roster name}, names typed that couldn't be found / aren't linked) for /announce -> DM people."""
     links = {key(n): (int(i), n) for _, i, _, n in load_links() if str(i).strip().isdigit()}
     people = roster_people(recent_all())
     out, missing = {}, []
@@ -11312,7 +10333,7 @@ def dm_targets(who: str, names: str) -> tuple:
                 continue
             k = key(typed)
             starts = [v for kk, v in links.items() if kk.startswith(k) and len(k) >= 3]
-            hit = links.get(k) or (starts[0] if len(starts) == 1 else None)   # (two people it could be: never guess)
+            hit = links.get(k) or (starts[0] if len(starts) == 1 else None)
             if hit:
                 out[hit[0]] = hit[1]
             else:
@@ -11321,7 +10342,6 @@ def dm_targets(who: str, names: str) -> tuple:
 
 
 async def dm_people_form(inter: discord.Interaction):
-    """/announce -> DM people: who + the message, then a preview with how many it reaches and a Send button."""
     async def review(i: discord.Interaction, v: dict):
         await i.response.defer(ephemeral=True)
         text = (v.get("text") or "").strip()
@@ -11341,7 +10361,7 @@ async def dm_people_form(inter: discord.Interaction):
             return await i.followup.send(f"{err} Nothing was sent.", ephemeral=True)
 
         async def send(b: discord.Interaction):
-            if when:   # (scheduled: who gets it is worked out again at that time)
+            if when:
                 return await schedule_announcement(b, "dm", when, f"DM to {who}: \"{text[:50]}"
                                                    f"{'…' if len(text) > 50 else ''}\"",
                                                    {"who": who, "names": v.get("names") or "", "text": text})
@@ -11380,9 +10400,6 @@ async def postboard_run(inter: discord.Interaction, session: str, hall: str | No
     await inter.followup.send("Posted ✅", ephemeral=True)
 
 
-# ---- scheduled announcements: every /announce option takes an optional 'When' (blank = right now). A scheduled one
-# is kept in SCHED_FILE (so it survives a restart) and sent by schedule_loop when its time comes; what it sends is
-# worked out THEN (a push / DM uses the roster and links as they are at that time).
 SCHED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scheduled_announcements.json")
 WHEN_LABEL = "When? (blank = right now)"
 WHEN_HELP = "Like 6:30 PM, 18:30, tomorrow 7am, friday 3:35pm or 11/21 6:30 PM (Central time)"
@@ -11390,7 +10407,6 @@ _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
 
 
 def parse_when(text: str):
-    """(datetime, None), (None, None) for blank = now, or (None, why it didn't work)."""
     t = re.sub(r"\s+", " ", (text or "").strip().lower())
     if not t or t in ("now", "right now"):
         return None, None
@@ -11405,7 +10421,7 @@ def parse_when(text: str):
         h = 0
     if h > 23 or mi > 59:
         return None, f"**{text}** isn't a real time."
-    day_part = re.sub(r"(?:[\s,]+at)?[\s,]*$", "", t[:m.start()]).strip()   # ('friday at 3pm' -> 'friday')
+    day_part = re.sub(r"(?:[\s,]+at)?[\s,]*$", "", t[:m.start()]).strip()
     day = now.date()
     explicit = False
     if day_part in ("", "today"):
@@ -11424,7 +10440,7 @@ def parse_when(text: str):
     if when <= now + dt.timedelta(seconds=30):
         if explicit:
             return None, f"**{text}** has already passed. Pick a later time (or leave it blank for now)."
-        when += dt.timedelta(days=1)   # (a time already gone today = tomorrow)
+        when += dt.timedelta(days=1)
     return when, None
 
 
@@ -11442,7 +10458,6 @@ def save_sched(items: list):
 
 
 async def schedule_announcement(inter: discord.Interaction, kind: str, when: dt.datetime, label: str, args: dict):
-    """Saves one and tells the person (the interaction is already answered)."""
     items = sched_items()
     items.append({"id": f"{int(time.time() * 1000)}", "kind": kind, "at": when.isoformat(), "label": label,
                   "by": inter.user.display_name, "args": args})
@@ -11456,7 +10471,6 @@ LAST_ANN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "announ
 
 
 def posted_announcements() -> list:
-    """The announcements the bot posted, newest last: [{channel, message, guild, where, raw, t}] (last 20)."""
     try:
         with open(LAST_ANN_FILE, encoding="utf-8") as fh:
             return json.load(fh)
@@ -11473,7 +10487,6 @@ def remember_announcement(m, raw: str):
 
 
 def _role_pings(guild, raw: str) -> str:
-    """'@Role Name' typed in -> a real ping (longest names first)."""
     text = raw
     for r in sorted((r for r in guild.roles if not r.is_default()), key=lambda r: -len(r.name)):
         text = re.sub(rf"@{re.escape(r.name)}(?![\w-])", r.mention, text, flags=re.I)
@@ -11486,7 +10499,6 @@ def last_announcement_label(a: dict) -> str:
 
 
 async def edit_last_announcement(new_raw: str, by: str) -> tuple:
-    """Edits the most recent announcement the bot posted to new_raw. Returns (ok, message)."""
     items = posted_announcements()
     if not items:
         return False, "The bot hasn't posted an announcement yet (or it was before this option existed)."
@@ -11512,15 +10524,12 @@ async def edit_last_announcement(new_raw: str, by: str) -> tuple:
 
 
 async def post_announcement(channel_id: int, raw: str):
-    """Posts raw in the channel ('@Role Name' typed in turns into a real ping). Returns (message, None) or
-    (None, why not). Every one is remembered, so the most recent can be edited later."""
     ch = client.get_channel(int(channel_id))
     if not ch:
         try:
             ch = await client.fetch_channel(int(channel_id))
         except discord.HTTPException:
             return None, "Couldn't find that channel."
-    # typed '@Marching Morning' is just text in a form - turn role names into real pings
     text = _role_pings(ch.guild, raw)
     try:
         m = await ch.send(text[:2000], allowed_mentions=discord.AllowedMentions(everyone=True, roles=True, users=True))
@@ -11544,7 +10553,6 @@ async def post_board_now(session: str, hall: str | None) -> str:
 
 
 async def dm_send(targets: dict, text: str) -> tuple:
-    """DMs text to {discord id: name}. Returns (sent, [names that couldn't be DMed])."""
     sent, failed = 0, []
     for uid, name in targets.items():
         try:
@@ -11553,12 +10561,11 @@ async def dm_send(targets: dict, text: str) -> tuple:
             sent += 1
         except discord.HTTPException:
             failed.append(untag(name))
-        await asyncio.sleep(0.4)   # (gentle on Discord's limits)
+        await asyncio.sleep(0.4)
     return sent, failed
 
 
 async def run_scheduled(it: dict) -> str:
-    """Sends one scheduled announcement. Returns a line for the log."""
     a, kind = it.get("args", {}), it["kind"]
     if kind == "message":
         m, err = await post_announcement(a["channel"], a["text"])
@@ -11579,14 +10586,13 @@ async def run_scheduled(it: dict) -> str:
 
 
 async def schedule_loop():
-    """Every 30 seconds: scheduled announcements whose time has come are sent (each once)."""
     await asyncio.sleep(45)
     while True:
         try:
             items, now = sched_items(), dt.datetime.now(TZ)
             due = [x for x in items if dt.datetime.fromisoformat(x["at"]) <= now]
             if due:
-                save_sched([x for x in items if x not in due])   # (taken off first - never sent twice)
+                save_sched([x for x in items if x not in due])
                 for it in due:
                     try:
                         note = await run_scheduled(it)
@@ -11599,7 +10605,6 @@ async def schedule_loop():
 
 
 async def scheduled_list(inter: discord.Interaction):
-    """/announce -> Scheduled announcements: what's queued, with a dropdown to cancel one."""
     items = sorted(sched_items(), key=lambda x: x["at"])
     if not items:
         return await inter.response.send_message("Nothing scheduled.", ephemeral=True)
@@ -11641,7 +10646,6 @@ async def announce_form(inter: discord.Interaction):
             return await i.followup.send(err, ephemeral=True)
         await i.followup.send(f"📢 Posted in {ch.mention}: {m.jump_url}", ephemeral=True)
         await log_change(f"📢 Announcement posted in {ch.mention} by {i.user.display_name}:\n>>> {v['text'][:1700]}")
-        # (the log quotes the typed text, so it doesn't ping anyone a second time)
     await open_form(inter, "Post an announcement", [
         fchannel("channel", "Which channel?", default=inter.channel if isinstance(inter.channel, discord.TextChannel)
                  else None),
@@ -11664,11 +10668,7 @@ async def postboard(inter: discord.Interaction, session: app_commands.Choice[str
     await inter.followup.send("Posted ✅", ephemeral=True)
 
 
-# ------------------------------------------------------------- /push and the automatic push
 def push_messages(sess: str, only: str | None = None):
-    """([(discord id, roster name, DM text)], [slotted people who aren't linked]) for everyone with a
-    spot (flight slot, MID / Mini Mid / MEGA). Standby-only, skipping and away people get nothing.
-    only = just that roster name, with or without a spot (for /push test:)."""
     _, lay = load_tab(sess)
     ids = {key(n): i for _, i, _, n in load_links(force=True) if i}
     head = f"📣 **SuperFlight: {sess}" + (f" · {lay.sheet_date}" if lay.sheet_date else "") + "**"
@@ -11694,8 +10694,6 @@ def push_messages(sess: str, only: str | None = None):
                 line += f". Your **{s['pos']} eval** 📝"
             elif s["training"] and s["pos"] in OTHER:
                 line += ". Training 🎓"
-            # where they are, and who's around them: the other person on their line, and the other line
-            # (on Command -> who's on Shadow, and vice versa); the Guide sees both lines
             def names_on(pos, me_=s):
                 return [x["name"] for x in f["slots"] if x is not me_ and x["pos"] == pos and x["name"]]
             extra = []
@@ -11714,14 +10712,14 @@ def push_messages(sess: str, only: str | None = None):
             spots.append(line)
         spots += [f"**{g['group']}**" + (", in training 🎓" if g["training"] else "")
                   for g in lay.group_slots_for(m["name"])]
-        if not spots and not only:  # only people slotted to march (standby alone doesn't count)
+        if not spots and not only:
             continue
         uid = ids.get(key(m["name"]))
         if not uid:
             missing.append(m["name"])
             continue
         body = f"{head}\nYou're " + ("\n…and ".join(spots) if spots else "not slotted to march right now")
-        room = 2000 - len(body) - len(foot)   # Discord's DM limit: cut the jodies, never the spot
+        room = 2000 - len(body) - len(foot)
         out.append((uid, m["name"], body + (tail if len(tail) <= room else tail[:room - 1] + "…") + foot))
     return out, missing
 
@@ -11731,8 +10729,6 @@ WRONG_SPOT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wron
 
 class WrongSpotButton(discord.ui.DynamicItem[discord.ui.Button],
                       template=r"wrongspot:(?P<sess>[A-Za-z]+)(?::(?P<day>\d{4}-\d{2}-\d{2}))?"):
-    """Under the posted roster in #rosters: 'Something wrong?' - what's wrong (and where they should be): the bot fixes it right
-    away (wrong_spot_run) - Superflight Admin is only pinged when it can't."""
 
     def __init__(self, sess: str, day: str | None = None):
         super().__init__(discord.ui.Button(label="Something wrong?", emoji="❗", style=discord.ButtonStyle.secondary,
@@ -11746,7 +10742,6 @@ class WrongSpotButton(discord.ui.DynamicItem[discord.ui.Button],
     async def callback(self, inter: discord.Interaction):
         me = await asyncio.to_thread(linked_name, inter.user.id)
         sess = self.sess
-        # which tab: the posted roster's day - today's (Morning / Afternoon) or the next day's (the dated tabs)
         dated = False
         if self.day:
             d = dt.date.fromisoformat(self.day)
@@ -11789,7 +10784,6 @@ class WrongSpotButton(discord.ui.DynamicItem[discord.ui.Button],
 
 
 def eval_officer_view(text: str):
-    """The 'End the eval' button on an Eval Officer's spot DM (push_messages marks them in the text), else None."""
     if "You're the **Eval Officer**" not in text:
         return None
     v = discord.ui.View(timeout=None)
@@ -11798,19 +10792,18 @@ def eval_officer_view(text: str):
 
 
 async def send_push(sess: str):
-    """DMs everyone their spot. Returns (sent, [names whose DMs failed], [slotted but not linked])."""
     msgs, missing = await asyncio.to_thread(push_messages, sess)
     sent, failed, closed = 0, [], []
     for uid, name, text in msgs:
         try:
             user = client.get_user(int(uid)) or await client.fetch_user(int(uid))
-            await user.send(text, view=eval_officer_view(text))   # ('Something wrong?' is on the posted roster)
+            await user.send(text, view=eval_officer_view(text))
             sent += 1
         except (discord.Forbidden, discord.NotFound, discord.HTTPException, ValueError) as e:
-            failed.append(name)  # DMs closed, or left the server
+            failed.append(name)
             if isinstance(e, discord.Forbidden):
                 closed.append(uid)
-    if closed:   # tell them why, privately (in the background - the push summary doesn't wait for it)
+    if closed:
         client.loop.create_task(nudge_dms_closed(closed))
     return sent, failed, missing
 
@@ -11858,7 +10851,6 @@ async def push_run(inter: discord.Interaction, session: app_commands.Choice[str]
 
 
 async def push_test(inter: discord.Interaction, sess: str, name: str):
-    """/push with test: DMs just that one person the push they'd get right now, marked as a test."""
     def build():
         hits = load_tab(sess)[1].find_member(name)
         return (hits[0]["name"], *push_messages(sess, only=hits[0]["name"])) if hits else (None, [], [])
@@ -11880,9 +10872,6 @@ async def push_test(inter: discord.Interaction, sess: str, name: str):
 
 
 async def auto_push_loop():
-    """Mon-Fri at each PUSH_TIMES time, if that session's box on the Communication tab is ticked, DMs
-    everyone their spot. 'Last auto push' on the sheet stops it sending twice (even across restarts);
-    if the bot was down at that time it still sends within 15 minutes."""
     while True:
         try:
             now = dt.datetime.now(TZ)
@@ -11894,7 +10883,7 @@ async def auto_push_loop():
                 on, last, row = (await asyncio.to_thread(read_push_settings))[sess]
                 today = now.strftime("%m/%d/%Y")
                 if not on or last.startswith(today):
-                    await asyncio.sleep(15 * 60)  # nothing to do until this window is over
+                    await asyncio.sleep(15 * 60)
                     break
                 await asyncio.to_thread(mark_pushed, row, f"{today} {now.strftime('%I:%M %p')} · sending…")
                 sent, failed, missing = await send_push(sess)
@@ -11903,58 +10892,27 @@ async def auto_push_loop():
                                  + push_summary(sess, sent, failed, missing))
         except Exception as e:
             await alert("Automatic push failed", e)
-            await asyncio.sleep(300)  # don't post the same alert every 30 seconds
+            await asyncio.sleep(300)
         await asyncio.sleep(30)
-
-
-# ------------------------------------------------------------- evals: watch for open spots
 
 
 def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, positions: dict, everyone: bool,
               eval_exclude=frozenset(), prio=None, listed=None, rows_only=None, prefer=(), do_stretch=True):
-    # do_stretch=False (/autoassign stretch:False): skip step 5b - nobody is moved over to train a trainee
-    # rows_only = {(flight, hall)}: /skip refilling the flights it just freed - only their Command / Shadow
-    # rows are filled (pairs, then single people, then stretched - see stretch); no evals, Guides or MID boxes.
-    # prefer = keys of people to pick first as a trainee there (the trainee who came out with their trainer).
-    """Fills open spots on this tab, in memory, in this order (only flights on the board):
-      1. evals: Ready For Eval people + a free evaluator into open Command / Shadow row pairs
-    with everyone=True (/autoassign) - a Positions tab spot beats a trainer pair:
-      3. Guides: that session's Guide list on the Positions tab first (trainees too; someone in a Command /
-         Shadow row is moved out for it), then anyone who's guided before
-      4. Mini Mid / MID / MEGA MID: only from that box's list on the Positions tab (C&S in regular spots,
-         everyone else IN TRAINING)
-    then 2. a partner next to their trainer / trainee who's already slotted (the every-minute check never
-    puts someone on a Positions list into a pair). A trainer whose trainee is busy (a Guide spot, an eval...)
-    trains, for the day, a trainee whose trainer is busy or one with no trainer.
-    then 5. flights front to back: first every whole trainer / trainee pair (trainer in the certified row,
-    trainee in the training row), then with everyone=True single people (never someone whose trainer /
-    trainee can march too; if their partner is AFI / skipping they go on their own) - each by prio (the Priority tab: ropes up front), so the most experienced march at the front.
-    6. (everyone=True) leftover C&S / rope people go to Mini Mid (up to MINI_MID_TARGET), then MID / MEGA MID,
-       then (MID full) Mini Mid's remaining spots.
-    Positions tab lists are used highest rope first. Someone on a Positions list but not on the Priority tab
-    (listed = keys that are) only goes in their position - never a Command / Shadow row or another Guide.
-    Nobody who can't march (Status not Good, Skipping) is used. Returns (changes, report)."""
     prio = prio or (lambda _: (0, 0))
-    solo = getattr(prio, "solo", prio)   # own rank: anyone placed on their own (single, Guide, MID, stretched)
-    # training spots: the trainees who've marched least lately go first (a dated tab counts as its session)
+    solo = getattr(prio, "solo", prio)
     fair = march_counts((lay.session or "").split(" ")[0])
 
     def first_of_hall(f) -> bool:
-        """Flight Alpha: the first flight of its hall (Guide in Training never guides it)."""
         if str(f.get("flight", "")).strip().lower().startswith("alpha"):
             return True
         same = [x for x in lay.flights if (x["hall"] or "").lower() == (f["hall"] or "").lower()]
         return bool(same) and same[0] is f
 
     def other_guides(f) -> set:
-        """Everyone on a Guide list of this session EXCEPT this flight's hall's: they're kept for their own hall's
-        Guide spots (e.g. someone on the Thompson Guide list never guides a Dolan flight)."""
         own = {key(n) for n in guide_names(positions, f)}
         return {key(n) for p, names in positions.items() if "Guide" in p for n in names} - own
     orig, final = {}, {}
     rep = {"evals": [], "pairs": [], "filled": [], "extra": [], "no_room": [], "open": [], "standby": []}
-    # Standby ticked = waiting in the STANDBY box to fill in where needed (/skip uses them) - so autoassign and
-    # the every-minute check never slot them. (/skip's own refill, rows_only, may.)
     standby_keys = set() if rows_only is not None else \
         {key(m["name"]) for m in lay.roster if m["standby"] and not cant_march(m, {})}
 
@@ -11963,9 +10921,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
         final[(r, c)] = new
 
     def unbox(name):
-        """Someone slotted comes out of the STANDBY / FILL IN AS NEEDED box they were in."""
         for r, c in lay.reserve_spots(name) if name else []:
-            # only while it still holds them: someone else may have been put in that box cell this run
             if key(untag(str(final.get((r, c), cell(lay.grid, r, c))))) == key(untag(name)):
                 put(r, c, cell(lay.grid, r, c), "")
 
@@ -12001,8 +10957,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
             elif (r, c) in spot_at:
                 set_spot(spot_at[(r, c)], new)
 
-    # 0. /autoassign: the Main Guide always guides Alpha flight (Morning: Dolan Alpha) - placed first, before evals
-    # pick Eval Officers, so they're never used for an eval instead (out of any other row they held)
     mg_key = None
     if everyone:
         spot, mg = main_guide_spot(lay), main_guide_of(lay)
@@ -12024,15 +10978,11 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 rep["filled"].append(f"{where(*spot)}: {mg['name']} (Main Guide)"
                                      + (f" (moved out of {', '.join(out)})" if out else ""))
 
-    # 1. evals - /autoassign only (the every-minute check leaves evals to /autoassign)
     if everyone:
         ch, lines = plan_evals(lay, et, {}, certs, flights=flights, exclude=eval_exclude)
         apply_evals(ch)
         rep["evals"] = [ln for ln in lines if ln.startswith("📝 **Eval")] if ch else []
 
-    # 1b. /autoassign only: an eval that can't happen just because the person - or every evaluator - is already
-    # slotted (a regular row, MID / MEGA MID...) still happens: they're moved out for it, and the spots they
-    # leave are filled again in the steps below. (The every-minute check never moves anyone.)
     if everyone:
         evaluators = evaluator_order(et, lay)
         skip_keys = {key(x) for x in eval_exclude}
@@ -12047,9 +10997,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                         or (pos in certs.explicit.get(key(m["name"]), set()) and not is_reeval(vals)):
                     continue
                 open_pair = any(p[0] is f for p in eval_pairs(lay, pos) for f in flights)
-                # no open row pair anywhere: take over the `pos` row pair that's cheapest to clear - fewest people
-                # to move (a lone marcher), then the pair they're in themselves, then the back of the formation;
-                # never one with an eval in it. Whoever's moved is placed again below (a day pair, a single, or standby)
                 take = None
                 if not open_pair:
                     for i, f in enumerate(flights):
@@ -12063,7 +11010,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                             take = (cost, others)
                     if take is None:
                         continue
-                moved = []   # (slot / spot, name it had, is a MID spot, where)
+                moved = []
 
                 def lift(name):
                     for f_, s in lay.slots_for(name):
@@ -12079,20 +11026,18 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 pre = eval_presets_for_planning().get(key(m["name"]))
                 pev = lay.by_key.get(key(pre["evaluator"])) if pre else None
                 if pev and not cant_march(pev, {}) and key(pev["name"]) != key(m["name"]):
-                    # an evaluator was preset for them with /set: free that one (out of their row / MID spot)
                     if not evaluating(pev["name"]) and not evaluator_free(lay, pev["name"], {}):
                         lift(pev["name"])
                 elif not any(key(e) != key(m["name"]) and evaluator_free(lay, e, {}) for e in evaluators):
-                    # nobody free: an evaluator in a MID box first, then one marching in a flight row
                     movable = [e for e in evaluators if key(e) != key(m["name"]) and key(e) in lay.by_key
                                and not cant_march(lay.by_key[key(e)], {}) and not evaluating(e)
-                               and key(e) != mg_key]   # (the Main Guide stays the Guide)
+                               and key(e) != mg_key]
                     movable.sort(key=lambda e: 0 if lay.group_slots_for(e) else 1)
                     if movable:
                         lift(movable[0])
                 ch2, lines2 = plan_evals(lay, et, {}, certs, flights=flights, only=(m["name"], pos),
                                          exclude=eval_exclude)
-                if not ch2:   # still no eval - put everyone back
+                if not ch2:
                     for x, name_, is_spot, _ in reversed(moved):
                         (set_spot if is_spot else set_slot)(x, name_)
                     continue
@@ -12101,8 +11046,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 rep["evals"] += [ln + (f", moved {note} for it" if note else "")
                                  for ln in lines2 if ln.startswith("📝 **Eval")]
 
-    # 1c. /autoassign: anyone ticked Standby who's sitting in a flight row / MID spot comes out (not an eval) -
-    # they go in the STANDBY box at the end, and their spot is filled again below
     if everyone:
         for k in sorted(standby_keys):
             nm = lay.by_key[k]["name"]
@@ -12117,23 +11060,18 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
             if out:
                 rep["standby"].append(f"{nm} out of {', '.join(out)}")
 
-    # only pairs that can both march this session hold each other back: a trainer whose trainee is AFI /
-    # skipping / not on this roster is slotted on their own (by their own rope), and the other way round
     def can_go(n):
         m = lay.by_key.get(key(n or "-"))
         return bool(m) and not cant_march(m, {})
     paired = {key(x) for p in tt.rows if p["trainee"] and can_go(p["trainer"]) and can_go(p["trainee"])
               for x in (p["trainer"], p["trainee"])}
-    # on this session's Positions tab but not its Priority list: only ever put in their position(s)
     pos_only = {key(n) for names in positions.values() for n in names} - listed if listed is not None else set()
 
     def by_rope(names):
-        """A Positions list, highest rope first (the Priority tab's levels - each person's OWN level, a trainee
-        doesn't borrow their trainer's here); same level = list order."""
         own = getattr(prio, "own", prio)
         return [n for _, _, n in sorted((own(n)[0], i, n) for i, n in enumerate(names))]
 
-    def taken():   # (Standby people count as taken: they wait in the STANDBY box)
+    def taken():
         return {key(s["name"]) for _, s in all_slots if s["name"]} | {key(g["name"]) for g in spots if g["name"]} \
             | standby_keys
 
@@ -12143,8 +11081,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
         return not (blk and blk["hall"] and m["house"] and m["house"].lower() != blk["hall"].lower())
 
     def trainee_hall(f, trainee) -> bool:
-        """A pair marches in the trainee's school house (a trainer from the other hall comes along - that was
-        OK'd when they were paired). Tabs with no hall split take anyone."""
         house = (trainee["house"] if trainee else "").lower()
         return not f["hall"] or house not in HALLS or f["hall"].lower() == house
 
@@ -12155,15 +11091,10 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
         cert = next((s for s in rows if not s["training"]), rows[0])
         return cert, next((s for s in rows if s is not cert), None)
 
-    # a spot on the Positions tab beats a trainer pair: whoever is on this session's Guide / Mini Mid / MID /
-    # MEGA MID lists goes there (until they're taken off the list), and their partner is free to train someone
-    # else. The every-minute check doesn't fill positions, so it leaves listed people out of pairs (hold).
     on_positions = {key(n) for p_, names in positions.items() if p_ != GIT for n in names}
     hold = set() if everyone else on_positions
 
     def movable(m) -> bool:
-        """/autoassign: free, or only sitting in a Command / Shadow row (not an eval) - a Positions spot
-        takes them out of it."""
         if not m or cant_march(m, {}) or key(m["name"]) in standby_keys:
             return False
         k = key(m["name"])
@@ -12182,15 +11113,14 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
         return out
 
     def mid_trainees() -> int:
-        """Trainees (not C&S) in MID + Mini Mid right now, counting what this run already put there."""
         return sum(1 for grp in lay.groups if grp["name"] in MID_GROUPS for g in grp["slots"]
                    if g["name"] and certs.label(g["name"]) != "C&S")
 
     def fill_groups(skip):
-        for grp in lay.groups:  # MID / Mini Mid / MEGA MID from the Positions tab lists - ROPES ONLY
+        for grp in lay.groups:
             for g in grp["slots"]:
                 if g["name"] or (grp["name"] in MID_GROUPS and g["training"]):
-                    continue   # (a rope is never 'in training': MID training spots stay empty)
+                    continue
                 names = by_rope(positions.get(grp["name"], []))
                 m = next((lay.by_key[key(n)] for n in names if key(n) in lay.by_key
                           and key(n) not in skip and movable(lay.by_key[key(n)])
@@ -12202,12 +11132,10 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     rep["filled"].append(f"{grp['name']}{' (in training)' if g['training'] else ''}: {m['name']}"
                                          + (f" (moved out of {', '.join(out)})" if out else ""))
 
-    g60 = guide60_keys() if everyone else set()   # (Guide 60s done: the fill-in Guides once a list runs out)
-    keep_g = keep_put_keys(lay)                    # (Drill Master / Vice stay on MID, the Main Guide on Alpha)
+    g60 = guide60_keys() if everyone else set()
+    keep_g = keep_put_keys(lay)
 
     def spare(m) -> bool:
-        """Can they leave their Command / Shadow row for a Guide spot? Only if nobody's next to them in that row pair
-        (a trainer with their trainee - or a trainee with their trainer - stays put)."""
         for f_, s in all_slots:
             if s["name"] and key(s["name"]) == key(m["name"]) and s["pos"] in OTHER:
                 if any(x is not s and x["pos"] == s["pos"] and x["name"] for x in f_["slots"]):
@@ -12216,25 +11144,18 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
 
     if everyone:
         gk_ = git_keys(positions)
-        # each school house's first flight first: they always get a real Guide, and only 2 real Guides per
-        # roster - the flights behind them are guided by Guide in Training people
-        for f in sorted(flights, key=lambda f_: not first_of_hall(f_)):  # 3. Guides: that hall's Guide list first
-            guide_list = by_rope(guide_names(positions, f))   # Morning: that hall's Guide list
+        for f in sorted(flights, key=lambda f_: not first_of_hall(f_)):
+            guide_list = by_rope(guide_names(positions, f))
             guides = {key(n) for n in guide_list}
             for s in f["slots"]:
                 if s["pos"] != "Guide" or s["name"]:
                     continue
-                full = real_guides_full(lay, positions, f, s)   # (2 real Guides already: Guide in Training only)
-                # on that hall's Guide list = guides there, whatever their own school house
+                full = real_guides_full(lay, positions, f, s)
                 m = None if full else next((lay.by_key[key(n)] for n in guide_list if key(n) in lay.by_key
                                             and key(n) not in keep_g and key(n) not in gk_
-                                            and movable(lay.by_key[key(n)])), None)   # (DM / Vice stay on MID)
+                                            and movable(lay.by_key[key(n)])), None)
                 git_ = g60_ = False
                 if not m and not full:
-                    # the list is used up: a Drill team member with Guide 60s done who can be spared - free, or
-                    # marching on their own in a Command / Shadow row (never someone training / being trained next
-                    # to them, in an eval, a MID box, the Drill Master / Vice, the Main Guide, or on the other
-                    # hall's Guide list). Own school house first, people without a trainer pair first.
                     bad = keep_g | other_guides(f) | pos_only
                     cands = [lay.by_key[k] for k in g60 if k in lay.by_key and k not in bad and k not in gk_
                              and movable(lay.by_key[k]) and spare(lay.by_key[k])]
@@ -12243,8 +11164,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     m = cands[0] if cands else None
                     g60_ = bool(m)
                 if not m and not first_of_hall(f):
-                    # the real Guides are all used: someone on the Guide in Training list (their own school house
-                    # first) - never Flight Alpha, never a Guide's replacement later (only here, in /autoassign)
                     gl = by_rope(positions.get(GIT, []))
                     gl = sorted(gl, key=lambda n: 0 if not f["hall"] or (lay.by_key.get(key(n)) or {}).get("house", "")
                                 .lower() == f["hall"].lower() else 1)
@@ -12252,8 +11171,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                               and movable(lay.by_key[key(n)])), None)
                     git_ = bool(m)
                 out = lift_rows(m) if m else []
-                if not m and not full:  # nobody on the list: someone who's guided before (not someone with a pair, and never
-                    # someone on the OTHER hall's Guide list - they're kept for their own hall's Guide spots)
+                if not m and not full:
                     picks = find_replacements(lay, f, s, {}, paired | pos_only | taken() | other_guides(f) | keep_g,
                                               certs, guides, prio=solo)
                     m = picks[0][0] if picks else None
@@ -12262,9 +11180,8 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     rep["filled"].append(f"{where(f, s)}: {m['name']}" + (" (Guide in Training)" if git_ else "")
                                          + (" (Guide 60s done)" if g60_ else "")
                                          + (f" (moved out of {', '.join(out)})" if out else ""))
-        fill_groups(set())  # 4. MID boxes from their Positions lists
+        fill_groups(set())
 
-    # 2. trainer / trainee pairs: complete half-filled ones first, then whole pairs into empty row pairs
     for f in targets:
         for pos in OTHER:
             cert, trn = rows_of(f, pos)
@@ -12280,10 +11197,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     set_train(there, as_trainee)
                     rep["pairs"].append(f"{where(f, there)}: {pm['name']} (with their "
                                         f"{'trainer' if as_trainee else 'trainee'} {here['name']})")
-    # a partner who's busy elsewhere (in an eval, Eval Officer, a Guide / MID spot, a row with no room next to
-    # them) can't march with them today: the free one is "on their own" for the day. A free trainer and a
-    # free trainee like that march together as a pair for the day; anyone left goes in as a single.
-    alone = {}   # key -> (role, roster name, busy partner's name)
+    alone = {}
     for p in tt.rows:
         if not (p["trainee"] and key(p["trainer"]) in paired):
             continue
@@ -12295,18 +11209,13 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
             alone[key(name_)] = (role, lay.by_key[key(name_)]["name"], partner_)
 
     def day_for(trainee):
-        """A trainee's Training For (from their own pair)."""
         p, _, _ = tt.pair_of(trainee)
         return train_for(certs, trainee, p["for"] if p else "")
 
-    # trainees with no trainer at all (not C&S, not on the Trainers tab as a trainee) - a trainer whose own
-    # trainee is busy can train one of them for the day
     unpaired = [m["name"] for m in lay.roster if tt.pair_of(m["name"])[1] is None
                 and certs.label(m["name"]) != "C&S" and key(m["name"]) not in pos_only | hold]
 
     def pair_cands():
-        """(trainer, trainee, training for, day pair?) - every real pair, then every trainer whose own trainee
-        is busy, matched up for the day with a trainee whose trainer is busy, or one with no trainer."""
         out = [(p["trainer"], p["trainee"] or "-", train_for(certs, p["trainee"], p["for"]), False) for p in tt.rows]
         trainers = [t[1] for t in alone.values() if t[0] == "trainer"]
         out += [(t, e[1], day_for(e[1]), True) for t in trainers for e in alone.values() if e[0] == "trainee"]
@@ -12314,8 +11223,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
         return out
 
     def best_pair(f, pos):
-        """The highest-priority trainer / trainee pair (both free) that can take this flight's open `pos` rows -
-        in the trainee's school house. A day pair also needs the trainer certified for `pos` and the trainee not."""
         best = None
         for t_name, e_name, for_, day in pair_cands():
             T, E = lay.by_key.get(key(t_name)), lay.by_key.get(key(e_name))
@@ -12344,9 +11251,8 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
     def place_single(f, s, picks=None):
         picks = find_replacements(lay, f, s, {}, paired | pos_only | taken(), certs, prio=solo, fair=fair) \
             if picks is None else picks
-        # one certified person per row pair: never two trainees, never two certified (they'd march alone instead)
         picks = pair_picks(picks, pair_needs(f, s, certs))
-        picks.sort(key=lambda p: key(p[0]["name"]) not in prefer)   # stable: same order otherwise
+        picks.sort(key=lambda p: key(p[0]["name"]) not in prefer)
         if picks:
             m, st, why = picks[0]
             set_slot(s, m["name"])
@@ -12355,11 +11261,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                                  + (" 🎓" if st != "cert" else ""))
 
     def stretch(f_list, pool=None):
-        """5b. (/autoassign, /skip) Not enough people to fill every row: someone marching as a trainee who's already
-        certified for the OTHER position (e.g. has Shadow, training Command next to their trainer) moves to an
-        empty row pair of the position they have, as the certified one, and trains a trainee who'd otherwise be
-        left out. Their trainer still marches (certified, row next to them open - filled again if anyone fits).
-        Only done when it gets one more person marching; repeats until nothing more fits."""
         while do_stretch:
             moved = False
             for f in f_list:
@@ -12370,7 +11271,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     picks = [p for p in find_replacements(lay, f, trn, {}, paired | pos_only | hold | taken(), certs,
                                                           prio=solo, fair=fair)
                              if p[1] != "cert" and day_for(p[0]["name"]) in (pos, "Either")]
-                    picks.sort(key=lambda p: key(p[0]["name"]) not in prefer)   # (stable: keeps the order otherwise)
+                    picks.sort(key=lambda p: key(p[0]["name"]) not in prefer)
                     if not picks:
                         continue
                     movers = []
@@ -12392,16 +11293,12 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     set_train(trn, True)
                     rep["pairs"].append(f"{where(f, cert)}: {C['name']} (has {pos}, moved from {was}) + trainee "
                                         f"{E['name']} 🎓. Stretched so {E['name']} can march")
-                    place_single(f2, old)   # the row they left, next to their trainer: anyone who fits
+                    place_single(f2, old)
                     moved = True
             if not moved:
                 return
 
     def squeeze(f_list):
-        """5c. (/autoassign with stretch on) every open flight spot still left takes anyone free who can go:
-        people only on the Positions tab too (their own spot is already filled), and a second certified person
-        next to someone certified rather than an empty row. Never two trainees with nobody certified, never an
-        eval row (only empty spots are filled). Standby people stay in reserve for /skip."""
         boxed_ = {key(nm) for lab, nm, _, _ in lay.side if RESERVE_RE.search(lab)}
         reserve = {key(m["name"]) for m in lay.roster if m["standby"]} | boxed_
         for f in f_list:
@@ -12409,13 +11306,13 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 if s["name"] or s["pos"] not in FILLABLE:
                     continue
                 guides = {key(n) for n in guide_names(positions, f)} if s["pos"] == "Guide" else ()
-                keep_out = other_guides(f) if s["pos"] == "Guide" else set()   # (their own hall's Guide spot)
+                keep_out = other_guides(f) if s["pos"] == "Guide" else set()
                 picks = find_replacements(lay, f, s, {}, taken() | reserve | keep_out, certs, guides, prio=solo,
                                           fair=fair)
                 need = pair_needs(f, s, certs)
                 fit = pair_picks(picks, need)
                 if not fit and need == "training":
-                    fit = [p for p in picks if p[1] == "cert"]   # beside someone certified - not an empty row
+                    fit = [p for p in picks if p[1] == "cert"]
                 if not fit:
                     continue
                 m, st, why = fit[0]
@@ -12425,9 +11322,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                                      + (" 🎓" if st != "cert" else ""))
 
     def pull_from_mid(f_list) -> bool:
-        """5d. Not enough people for the flights: a Command / Shadow certified row still open (nobody free fits) gets
-        someone certified for it out of a MID box - the LOWEST level first (the highest ropes stay in MID), and a
-        Morning box never below its minimum (MID 3 / Mini Mid 2). Position-only people stay in their box."""
         moved = False
         for f in f_list:
             for pos in OTHER:
@@ -12446,9 +11340,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 moved = True
         return moved
 
-    # 5. front to back (Alpha first, each hall on its own), by the Priority tab: first every whole trainer /
-    # trainee pair (ranked by the trainer's rope) - trainers with a trainee are slotted before anyone without
-    # one - then, with everyone=True, single people into the rows still open (same cert rules as /skip)
     for f in targets:
         for pos in OTHER:
             cert, trn = rows_of(f, pos)
@@ -12456,12 +11347,10 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 pair = best_pair(f, pos)
                 if pair:
                     place_pair(f, cert, trn, *pair)
-    paired.difference_update(alone)   # whoever's partner is busy and didn't get a day pair: on their own
+    paired.difference_update(alone)
     if everyone or rows_only is not None:
-        # a pair that couldn't be placed together anywhere (no open row pair in the trainee's hall) doesn't hold
-        # them back: each goes in as a single (flights first - before anyone is sent to MID as a leftover)
         paired.difference_update({k for k in paired if k in lay.by_key and free(lay.by_key[k])})
-    if rows_only is not None:   # /skip: just the flights it freed - singles, then stretched
+    if rows_only is not None:
         for f in targets:
             for pos in OTHER:
                 for s in rows_of(f, pos):
@@ -12475,23 +11364,18 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     if s and not s["name"]:
                         place_single(f, s)
         stretch(flights)
-        fill_groups(set())  # MID spots still open: anyone on the lists whose pair couldn't march
+        fill_groups(set())
         if do_stretch:
             squeeze(flights)
         if pull_from_mid(flights) and do_stretch:
-            squeeze(flights)   # the rows next to the people moved up: a trainee who was left out, if one fits
-        # 6. leftovers: every certified person (C&S or a rope) still unslotted with nothing keeping them out
-        # (not skipping / away / standby / position-only) goes to a MID box - Mini Mid only up to about
-        # MINI_MID_TARGET people, the rest to MID (Afternoon: MEGA MID), as many as there are spots
+            squeeze(flights)
         boxed = {key(nm) for lab, nm, _, _ in lay.side if RESERVE_RE.search(lab)}
         def is_cs(m):
             return bool(certs.label(m["name"]) == "C&S" or rope_of(m["role"], m["name"]))
-        # stretch on: everyone left goes too - Positions-only people, and the uncertified into IN TRAINING spots
         rest = [m for m in lay.roster if free(m) and not m["standby"]
                 and key(m["name"]) not in boxed | (set() if do_stretch else pos_only)
                 and (do_stretch or is_cs(m))]
         rest.sort(key=lambda m: solo(m["name"]))
-        # Mini Mid to its target, then MID / MEGA MID full, then anyone still left fills Mini Mid's other spots
         minis = [g for g in lay.groups if g["name"] == "Mini Mid"]
         order = [(g, MINI_MID_TARGET) for g in minis] + \
                 [(g, len(g["slots"])) for g in lay.groups if g["name"] != "Mini Mid"] + \
@@ -12502,10 +11386,8 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     break
                 if g["name"] or (g["training"] and not do_stretch):
                     continue
-                # certified -> regular spots, everyone else -> IN TRAINING spots (stretch on: a certified
-                # person can take a training spot once no trainee is left for it)
                 pool = rest
-                if grp["name"] in MID_GROUPS:   # MID / Mini Mid / MEGA MID: ropes only (training spots stay empty)
+                if grp["name"] in MID_GROUPS:
                     if g["training"]:
                         continue
                     m = next((x for x in rest if can_mid(x)), None)
@@ -12515,7 +11397,7 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                     set_spot(g, m["name"])
                     rep["extra"].append(f"{grp['name']}: {m['name']}")
                     continue
-                if g["training"]:   # the trainee who's marched least lately (same count: the usual order)
+                if g["training"]:
                     m = min((x for x in pool if not is_cs(x)), key=lambda x: fair.get(key(x["name"]), 0), default=None)
                 else:
                     m = next((x for x in pool if is_cs(x)), None)
@@ -12528,19 +11410,15 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 rep["extra"].append(f"{grp['name']}{' (in training)' if g['training'] else ''}: {m['name']}")
         rep["no_room"] = [m["name"] for m in rest] if lay.groups else []
 
-        # 6c. the MID floor (MID 2 / Mini Mid 2 / MEGA MID 4) - never fewer, even short of people: someone free, then
-        # someone on Standby, then someone moved out of a flight row (lowest level first)
-        def floor_sub(f, s, ex):   # someone free and certified to take the row of whoever moves up to MID
+        def floor_sub(f, s, ex):
             picks = find_replacements(lay, f, s, {}, set(ex) | paired | pos_only | taken(), certs, prio=solo, fair=fair)
             return next((p[0] for p in picks if p[1] == "cert"), None)
         fch, flines, fused = mid_floor_fill(lay, solo, {}, pos_only, positions, replace=floor_sub, certs=certs)
         for r, c, old, new in fch:
             put(r, c, old, new)
-        standby_keys.difference_update(fused)   # (they're marching now - not put back in the STANDBY box)
+        standby_keys.difference_update(fused)
         rep["filled"] += [f"🟨 {x}" for x in flines]
 
-        # 6b. everyone ticked Standby (and not in an eval) goes in the STANDBY box - then FILL IN AS NEEDED -
-        # so they're there to fill in where needed
         box = [rc for _, cells in lay.reserve for rc in cells]
 
         def now(rc):
@@ -12558,9 +11436,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
             put(*rc, cell(lay.grid, *rc), nm)
             in_box.add(k)
             rep["standby"].append(f"{nm} → STANDBY box")
-        # whoever's left with no spot at all (every flight full, MID boxes ropes only) goes in the STANDBY box
-        # too - first in line when someone calls out. No new flights are started for them. (Standby isn't ticked, so
-        # they're still slotted normally next time.)
         on_now = {key(str(final.get((s["row"], s["name_col"]), s["name"]) or "")) for _, s in all_slots} | \
             {key(str(final.get((g["row"], g["col"]), g["name"]) or "")) for g in spots}
         for nm in list(rep.get("no_room", [])):
@@ -12580,18 +11455,12 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
             rep["standby"].append(f"no room left in the STANDBY box for: {', '.join(full)}"
                                   if box else f"no STANDBY box found on {lay.session} for: {', '.join(full)}")
 
-        # 7. pairs were slotted first so they're sure to get rows - but the front of the formation goes by rank,
-        # not by who has a pair: evals first (ahead of everyone), then the Command / Shadow row pairs THIS run
-        # filled in rank order front to back (per hall and position, by the certified row's own rank), open row
-        # pairs at the back. Rows that had people in them before this run (and aren't an eval) never move.
         def was(s):
             return orig.get((s["row"], s["name_col"]), s["name"])
 
         def is_eval_pair(cert, trn):
             return bool(eval_tag(cert["name"]) or eval_tag(trn["name"]))
 
-        # only ONE eval per flight: a flight with two (e.g. a Command and a Shadow eval) swaps the extra eval
-        # pair with the same row pair of the frontmost flight (same hall) that has no eval
         def evals_in(f):
             out = []
             for pos in OTHER:
@@ -12625,15 +11494,13 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
 
         def unit_rank(u):
             if eval_tag(u[0]) or eval_tag(u[2]):
-                return (-1, 0)   # an eval goes ahead of everyone
+                return (-1, 0)
             return solo(u[0] or u[2]) if (u[0] or u[2]) else (10 ** 9, 0)
         units_of = {g: [(cert["name"], cert["training"], trn["name"], trn["training"], where(f, cert))
                         for f, cert, trn in rows] for g, rows in groups_.items()}
-        # evals go to the front flights, but still only ONE eval per flight (Command and Shadow evals are in
-        # different rows, so sorting each position alone used to put both in the front flight)
-        placed = {g: {} for g in groups_}   # group -> {row index: unit}
+        placed = {g: {} for g in groups_}
         for hall in {g[0] for g in groups_}:
-            busy = set()   # flights already holding an eval this run can't place (rows that don't move)
+            busy = set()
             for f in flights:
                 if (f["hall"] or "").lower() != hall:
                     continue
@@ -12657,22 +11524,20 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 set_train(cert, u[1])
                 set_train(trn, u[3])
                 relabel[u[4]] = where(f, cert)
-        if any(old != new for old, new in relabel.items()):   # the reply says where people ended up
+        if any(old != new for old, new in relabel.items()):
             def moved_to(line):
                 lab = next((lb for lb in sorted(relabel, key=len, reverse=True) if line.startswith(lb + ":")), None)
                 return relabel[lab] + line[len(lab):] if lab else line
             rep["pairs"] = [moved_to(ln) for ln in rep["pairs"]]
             rep["filled"] = [moved_to(ln) for ln in rep["filled"]]
 
-            def eval_moved(line):   # '📝 **Eval (Flight Golf · Shadow):** ...' -> its new flight
+            def eval_moved(line):
                 mt = re.match(r"(📝 \*\*Eval \()(.+?)(\):\*\*.*)", line, re.S)
                 return mt.group(1) + relabel.get(mt.group(2), mt.group(2)) + mt.group(3) if mt else line
             rep["evals"] = [eval_moved(ln) for ln in rep["evals"]]
         rep["open"] =[where(f, s) for f in flights for s in f["slots"] if s["pos"] in FILLABLE and not s["name"]]
         rep["open"] += [f"{grp['name']}{' (in training)' if g['training'] else ''}" for grp in lay.groups
                         for g in grp["slots"] if not g["name"]]
-    # 8. /troll back row: someone on it ends up in the last flight of their school house - their whole Command or
-    #    Shadow row trades places with that flight's row (pairs stay together; eval rows and Guides never move)
     if everyone:
         try:
             for k in back_row():
@@ -12698,9 +11563,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
                 print(f"troll back row: {m['name']} -> Flight {last[-1]['flight']} ({lay.session})")
         except Exception as e:
             print("troll back row:", repr(e))
-    # 9. officers never march in the back flights: an officer in the back half of their hall's flights trades
-    #    their whole Command / Shadow row (with their trainee) for the rearmost front-half row led by a non-officer
-    #    (pairs stay together; eval rows, Guides and /troll back row people never move)
     if everyone:
         try:
             trolled = set(back_row())
@@ -12741,7 +11603,6 @@ def plan_fill(lay: Layout, tt: TrainerTab, et: "EvalTab", certs: Certs, position
 
 
 def relayout(lay: "Layout", changes) -> "Layout":
-    """The tab as it will be once these (row, col, old, new) changes are written (same box formatting)."""
     g = [list(r) for r in lay.grid]
     for r, c, _, new in changes:
         while len(g) <= r:
@@ -12749,14 +11610,12 @@ def relayout(lay: "Layout", changes) -> "Layout":
         while len(g[r]) <= c:
             g[r].append("")
         g[r][c] = new
-    nl = Layout(lay.session, g)   # (session = the tab title it was read from)
+    nl = Layout(lay.session, g)
     nl.attach_groups(lay.fmt)
     return nl
 
 
 def stack_changes(lay: "Layout", first, second) -> list:
-    """first, then second (planned on top of first) as ONE set of changes against the sheet as it is now: each cell's
-    old value is what's on the sheet, its new value the last one; a cell put back the way it was drops out."""
     final = {}
     for r, c, _, new in list(first) + list(second):
         final[(r, c)] = new
@@ -12764,7 +11623,6 @@ def stack_changes(lay: "Layout", first, second) -> list:
 
 
 def merge_reports(a: dict, b: dict) -> dict:
-    """Two plan_fill reports as one: what was done adds up (no repeats); what's still open / without room is the last one's."""
     out = dict(a)
     for k, v in b.items():
         if k in ("open", "no_room", "mid_waits") or not isinstance(v, list):
@@ -12776,10 +11634,7 @@ def merge_reports(a: dict, b: dict) -> dict:
 
 
 def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: bool = False):
-    """[(session, ws, layout, changes, report)] for these sessions - read fresh every time.
-    dated=True: plans the next day's roster tabs ('Morning 11/16/2026') instead of the real ones - same rules;
-    the rollover then carries it all over."""
-    def load():   # both sessions (the other one is needed to see who's already in an eval there)
+    def load():
         if dated:
             tabs = next_tabs()
             return {s: load_tab(tabs[s][0].title) for s in SESSIONS if s in tabs}
@@ -12787,7 +11642,7 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
 
     _, tt = load_trainers()
     _, et = load_evals()
-    positions = load_positions()   # (the every-minute check needs it too: who's position-only)
+    positions = load_positions()
 
     def plan(sess, data, exclude):
         certs_ = Certs([l for _, l in data.values()])
@@ -12795,8 +11650,6 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
         ws, lay = data[sess]
         ch, rep = plan_fill(lay, tt, et, certs_, positions.get(sess, {}), everyone, frozenset(exclude), *prio[sess],
                             do_stretch=stretch)
-        # a late step (the MID floor) can free rows / people the earlier steps would have filled: plan again
-        # on the result until nothing more changes (the sim found a 2nd auto-assign still moving people) - one write
         cur = lay
         for _ in range(3):
             if not ch or getattr(lay, "fmt", None) is None:
@@ -12808,8 +11661,6 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
             if not more:
                 break
             ch, rep = stack_changes(lay, ch, more), merge_reports(rep, rep2)
-        # last pass: trainees with no cert still sitting out (every Shadow training row taken) train on
-        # Command instead - an open Command training row beats them not marching
         if getattr(lay, "fmt", None) is not None:
             cur = relayout(lay, ch) if ch else lay
             tok = _command_fallback.set(True)
@@ -12825,10 +11676,8 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
 
     data = load()
     want = [s for s in SESSIONS if s in sessions and s in data]
-    # an eval happens once a day: the Afternoon is planned first, and nobody in an eval on the other session's tab
-    # gets a second one. The Morning only gets an eval if its MID boxes still have MORNING_MID_MIN people.
     list_order = [key(v[0]) for pos in OTHER for _, v in et.entries.get(pos, [])]
-    done, mid_waits = {}, set()   # (mid_waits: evals the Morning couldn't take - MID would've been too short)
+    done, mid_waits = {}, set()
     for sess in sorted(want, key=lambda s: s != "Afternoon"):
         before = _evaluees(data[sess][1])
         others = set()
@@ -12836,8 +11685,6 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
             if o != sess:
                 others |= _evaluees(done[o][2] if o in done else data[o][1])
         res, excl = plan(sess, data, others), set(others)
-        # the Afternoon takes at most AFTERNOON_EVAL_MAX evals when the Morning is being filled too: past that, the
-        # ones lowest on Ready For Eval go to the Morning instead (6 = all Afternoon; 7 = one moves to the Morning)
         for _ in range(10):
             if not (everyone and sess == "Afternoon" and "Morning" in want):
                 break
@@ -12850,15 +11697,12 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
                 break
             excl.add(drop)
             res = plan(sess, load(), excl)
-        for _ in range(10):   # (never endless: at most 10 tries, and a try that changes nothing stops it)
+        for _ in range(10):
             if not (everyone and sess == "Morning"):
                 break
-            # an eval waits if MID / Mini Mid would be under MORNING_MID_MIN (3 / 2) - evals moved over from a full
-            # Afternoon too
             new = _evaluees(res[2]) - before
             if not new or not _mid_short(res[2]):
                 break
-            # too few left for MID / Mini Mid: the eval lowest on Ready For Eval waits (for the Afternoon)
             drop = max(new, key=lambda k: list_order.index(k) if k in list_order else -1)
             if drop in excl:
                 break
@@ -12867,7 +11711,7 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
             fresh = load()
             res = plan(sess, fresh, excl)
         done[sess] = res
-    if "Morning" in done:   # evals that didn't happen because MID would have been too short (for the log + a DM)
+    if "Morning" in done:
         placed = set().union(*(_evaluees(done[s][2]) for s in done))
         names = {key(v[0]): (v[0], pos) for pos in OTHER for _, v in et.entries.get(pos, [])}
         done["Morning"][4]["mid_waits"] = [names[k] for k in sorted(mid_waits, key=lambda k: list_order.index(k)
@@ -12876,17 +11720,13 @@ def fill_plans(everyone: bool, sessions=SESSIONS, stretch: bool = True, dated: b
     return [done[s] for s in want]
 
 
-AFTERNOON_EVAL_MAX = 6   # auto-assign: Afternoon evals fill Alpha..Foxtrot; past that the extra ones go to the Morning
-AFTERNOON_EVAL_LAST = "foxtrot"   # (the last Afternoon flight an eval goes in)
-MORNING_MID_MIN = {"MID": 3, "Mini Mid": 2}   # fewest the Morning MID boxes march with (we'd like 4 and 3) - an
-                                              # eval doesn't go in the Morning if it leaves them shorter than this
-# the HARD floor - never fewer, even when short of people (a flight row gives someone up first): MID and Mini Mid
-# at least 2, MEGA MID at least 4
+AFTERNOON_EVAL_MAX = 6
+AFTERNOON_EVAL_LAST = "foxtrot"
+MORNING_MID_MIN = {"MID": 3, "Mini Mid": 2}
 MID_FLOOR = {"MID": 2, "Mini Mid": 2, "MEGA MID": 4}
 
 
 def mid_mins(sess: str) -> dict:
-    """{box: fewest people} for a session's MID boxes - the hard floor, raised to the Morning minimum."""
     out = dict(MID_FLOOR)
     if (sess or "").startswith("Morning"):
         out.update({g: max(n, out.get(g, 0)) for g, n in MORNING_MID_MIN.items()})
@@ -12895,16 +11735,6 @@ def mid_mins(sess: str) -> dict:
 
 def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset(), positions=None,
                    standby_ok: bool = True, replace=None, certs=None):
-    """MID / Mini Mid / MEGA MID below MID_FLOOR (MID 2, Mini Mid 2, MEGA MID 4): filled, in memory, even when
-    short of people - ropes / officers only (can_mid):
-      1. someone free (not slotted, not skipping / away), then someone waiting on Standby
-      2. nobody free: someone moved out of a flight's Command / Shadow certified row - the LOWEST level first, a
-         lone marcher before a trainer (a trainer's trainee comes out with them - a trainee can't march alone);
-         never a Guide, never an eval
-    skip_keys = people kept for other things (Positions-only people: only into a box whose Positions list has them).
-    replace(flight, row, exclude keys) -> someone free and certified for that row, or None: whoever's moved up is
-    replaced by them (a trainer's trainee then keeps marching) - rows that can be refilled are taken first.
-    Mutates lay's slot / spot names. Returns (changes [(row, col, old, new)], lines for the report, keys used)."""
     blocked, positions = blocked or {}, positions or {}
     rank = rank or (lambda _: (0, 0))
     changes, lines, used = [], [], set()
@@ -12916,7 +11746,7 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
     def put_spot(g, m):
         changes.append((g["row"], g["col"], g["name"], m["name"]))
         g["name"] = m["name"]
-        for r, c in lay.reserve_spots(m["name"]):   # out of the STANDBY box, Standby unticked
+        for r, c in lay.reserve_spots(m["name"]):
             changes.append((r, c, cell(lay.grid, r, c), ""))
         if m["standby"] and "standby" in lay.cols:
             changes.append((m["row"], lay.cols["standby"], True, False))
@@ -12948,9 +11778,8 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
                 lines.append(f"{gname}: {m['name']} ({'from Standby: ' if was_standby else ''}{gname} needs at "
                              f"least {need})")
                 continue
-            # nobody free: out of a flight row - lowest level first, a lone marcher before a trainer with a trainee
             pulls = []
-            for i, f in enumerate(board_flights(lay)):   # (board order: the back of each hall's formation last)
+            for i, f in enumerate(board_flights(lay)):
                 for pos in OTHER:
                     rows = [s for s in f["slots"] if s["pos"] == pos]
                     if not rows:
@@ -12966,22 +11795,15 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
                         continue
                     with_tr = bool(trn and trn["name"] and trn["training"])
                     sub = replace(f, cert, on | used) if replace else None
-                    # cost: 0 = row refilled by someone free, 1 = a lone marcher (row left open), 2 = a trainer
-                    # nobody can replace (their trainee comes out too)
                     cost = 0 if sub else (2 if with_tr else 1)
                     pulls.append((cost, rank(m["name"]), i, f, cert, trn, m, sub))
             if not pulls:
                 lines.append(f"⚠️ {gname} has {have} (needs at least {need}), nobody left who can march MID")
                 break
-            # the LOWEST-priority person qualified for MID goes up - the back of the formation first among the
-            # same level. MID is never left short; the gap goes to the back of the formation instead (below).
             pulls.sort(key=lambda t: (t[1], t[2]), reverse=True)
             cost, _, i_f, f, cert, trn, m, sub = pulls[0]
             donor = None
             if not sub and certs is not None:
-                # nobody free for their row: someone certified for it from a flight BEHIND them (same hall, the back
-                # flight first) moves up into it - so their trainee keeps marching and the hole is at the back.
-                # A lone marcher there first; a trainer there only if a trainee here would lose their spot otherwise.
                 with_tr_here = bool(trn and trn["name"] and trn["training"])
                 order = [x for x in board_flights(lay) if (x["hall"] or "") == (f["hall"] or "")]
                 behind = order[order.index(f) + 1:] if f in order else []
@@ -13000,7 +11822,7 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
                             continue
                         has_tr = bool(btrn and btrn["name"] and btrn["training"])
                         if has_tr and not with_tr_here:
-                            continue   # (never bench a trainee at the back just to close a hole with nobody in it)
+                            continue
                         opts.append((has_tr, bcert, btrn, dm_))
                     if opts:
                         opts.sort(key=lambda o: o[0])
@@ -13020,7 +11842,7 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
                     note += f" (their trainee {btrn['name']} at the back comes out, nobody to train with)"
                     changes.append((btrn["row"], btrn["name_col"], btrn["name"], ""))
                     btrn["name"] = ""
-                cost = -1   # (handled - their own trainee stays)
+                cost = -1
             if sub:
                 used.add(key(sub["name"]))
                 for r, c in lay.reserve_spots(sub["name"]):
@@ -13040,14 +11862,11 @@ def mid_floor_fill(lay: "Layout", rank=None, blocked=None, skip_keys=frozenset()
 
 
 def _evaluees(lay) -> set:
-    """Keys of who's being evaluated (not the Eval Officers) on this tab."""
     return {key(untag(s["name"])) for f in lay.flights for s in f["slots"]
             if s["name"] and eval_tag(s["name"]) in EVAL_ROW.values()}
 
 
 def _mid_short(lay, mins=None) -> bool:
-    """The Morning MID / Mini Mid boxes have fewer people than MORNING_MID_MIN, or `mins` (boxes not on the tab
-    don't count)."""
     mins = mins or MORNING_MID_MIN
     have = {}
     for grp in lay.groups:
@@ -13057,8 +11876,6 @@ def _mid_short(lay, mins=None) -> bool:
 
 
 def refill_plan(sess: str, rows_only: set, prefer=frozenset(), dated: bool = False, stretch: bool = True):
-    """/skip: after freeing someone's slots, fill those flights' Command / Shadow rows again (pairs, single
-    people, then stretched). Read fresh (dated = the next day's roster tabs). Returns (ws, layout, changes, report)."""
     data = dated_all() if dated else load_all()
     _, tt = load_trainers()
     _, et = load_evals()
@@ -13072,7 +11889,6 @@ def refill_plan(sess: str, rows_only: set, prefer=frozenset(), dated: bool = Fal
 
 
 def main_guide_spot(lay: "Layout"):
-    """(flight, Guide slot) where the Main Guide always goes: Alpha flight (Morning: Dolan Alpha), or None."""
     morning = (lay.session or "").startswith("Morning")
     f = next((f for f in lay.flights if f["flight"].strip().lower() == "alpha"
               and (not morning or f["hall"].strip().lower() == BOARD_HALL_ORDER[0])), None)
@@ -13081,31 +11897,23 @@ def main_guide_spot(lay: "Layout"):
 
 
 def main_guide_of(lay: "Layout"):
-    """The roster member whose Role is Main Guide (not skipping / away), or None."""
     return next((m for m in lay.roster if (m["role"] or "").strip().lower() == "main guide"
                  and not cant_march(m, {})), None)
 
 
 def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
-    """Fills the open spots on a roster without moving anyone already placed: the empty Command / Shadow rows of every
-    flight in use (pairs, single people, stretched - the same as /skip's refill), then any MID box under its floor.
-    gentle (the self-repair on a roster Superflight Admin edited by hand): ONLY free people go into empty spots -
-    no evals slotted, nobody stretched or moved up, no MID pull, no gaps closed. Hold write_lock. Lines."""
     data = dated_all() if dated else load_all()
     if sess not in data:
         return []
     ws0, lay = data[sess]
     flights = {(f["flight"], f["hall"]) for f in board_flights(lay)}
     lines = []
-    spot, mg = main_guide_spot(lay), main_guide_of(lay)   # (an open Main Guide spot: the Main Guide, if free)
+    spot, mg = main_guide_spot(lay), main_guide_of(lay)
     if spot and mg and not spot[1]["name"] and not lay.slots_for(mg["name"]) and not lay.group_slots_for(mg["name"]):
         safe_write(ws0, lay, [(spot[1]["row"], spot[1]["name_col"], "", mg["name"])])
         lines.append(f"{where(*spot)}: {mg['name']} (Main Guide)")
         data = dated_all() if dated else load_all()
         ws0, lay = data[sess]
-    # evals first: open Command / Shadow row pairs get the next Ready For Eval people with a free Evaluator (like
-    # auto-assign - an eval row pair that was emptied stays an eval, not just a regular pair). Nobody already placed
-    # moves, and nobody gets a second eval the same day (one on the other session's tab counts).
     _, et = load_evals()
     certs_ = Certs([l for _, l in data.values()])
     others = set()
@@ -13116,8 +11924,6 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
     if ch_e:
         safe_write(ws0, lay, ch_e)
         lines += [x for x in lines_e if x.startswith("📝 **Eval")]
-    # an Eval Officer left with nobody to evaluate (their evaluee was taken off and nobody else is waiting): back to
-    # their own name - they march as a normal trainer, and the open spot next to them gets filled below
     data = dated_all() if dated else load_all()
     ws1, lay1 = data[sess]
     orphan = []
@@ -13136,16 +11942,13 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
         safe_write(ws1, lay1, orphan)
     data = dated_all() if dated else load_all()
     ws0, lay = data[sess]
-    # open Guide spots (a Guide called out / was taken off): someone FREE - that hall's Guide list first, then a Drill
-    # team member with Guide 60s done (own school house first). Never Guide in Training as a fill-in, never the Drill
-    # Master / Vice or the Main Guide, never someone kept for another list (the other hall's Guides, MID lists).
     pos_s = load_positions().get(sess, {})
     listed_any = {key(n) for p, names in pos_s.items() if p != GIT for n in names}
     keep_s = keep_put_keys(lay)
     g60 = guide60_keys() - keep_s
     busy = keep_s | lay.assigned_keys() | {key(g["name"]) for grp in lay.groups for g in grp["slots"] if g["name"]}
     ch_g = []
-    for f in sorted(board_flights(lay), key=lambda f_: not is_lead_flight(lay, f_)):   # (first flights first)
+    for f in sorted(board_flights(lay), key=lambda f_: not is_lead_flight(lay, f_)):
         for s in f["slots"]:
             if s["pos"] != "Guide" or s["name"]:
                 continue
@@ -13154,7 +11957,7 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
             extra = sorted((lay.by_key[k] for k in g60 - listed_any if k in lay.by_key),
                            key=lambda m_: (other_hall(m_), m_["name"].lower()))
             gk_ = git_keys(pos_s)
-            if real_guides_full(lay, pos_s, f, s):   # 2 real Guides already: a Guide in Training person
+            if real_guides_full(lay, pos_s, f, s):
                 pool = [(m_, "Guide in Training") for m_ in sorted(
                     (lay.by_key[k] for k in gk_ if k in lay.by_key), key=lambda m_: (other_hall(m_), m_["name"].lower()))]
             else:
@@ -13165,9 +11968,9 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
             if not m:
                 continue
             busy.add(key(m["name"]))
-            s["name"] = m["name"]   # (counts toward the 2 real Guides for the next spot)
+            s["name"] = m["name"]
             ch_g.append((s["row"], s["name_col"], "", m["name"]))
-            ch_g += [(r, c, cell(lay.grid, r, c), "") for r, c in lay.reserve_spots(m["name"])]   # (out of STANDBY)
+            ch_g += [(r, c, cell(lay.grid, r, c), "") for r, c in lay.reserve_spots(m["name"])]
             if m["standby"] and "standby" in lay.cols:
                 ch_g.append((m["row"], lay.cols["standby"], True, False))
             lines.append(f"{where(f, s)}: {m['name']} ({why})")
@@ -13177,14 +11980,12 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
     if ch:
         safe_write(ws2, lay2, ch)
         lines += rep["pairs"] + rep["filled"]
-    if gentle:   # (nobody placed is moved: no MID pull, no gaps closed)
+    if gentle:
         if lines:
             _cache["t"] = 0
         return lines
     d3 = dated_all() if dated else load_all()
     ws3, lay3 = d3[sess]
-    # the MID floor: the lowest-priority person qualified for MID goes up (Priority tab order), their row refilled by
-    # someone free if possible, else from a flight behind them (the gap ends up at the back)
     certs3 = Certs([l for _, l in d3.values()])
     pos3 = load_positions()
     _, tt3 = load_trainers()
@@ -13198,15 +11999,13 @@ def fill_holes(sess: str, dated: bool = False, gentle: bool = False) -> list:
     if ch3:
         safe_write(ws3, lay3, ch3)
         lines += l3
-    lines += close_gaps(sess, dated)   # what's still open: the gap goes to the back of the formation
+    lines += close_gaps(sess, dated)
     if lines:
         _cache["t"] = 0
     return lines
 
 
 def back_donor(lay: "Layout", f, pos: str, certs_: "Certs") -> bool:
-    """Is someone certified for `pos` marching in that row of a flight BEHIND this one (same school house, not in an
-    eval)? Then close_gaps can move them up (see there)."""
     order = [x for x in board_flights(lay) if (x["hall"] or "") == (f["hall"] or "")]
     if f not in order:
         return False
@@ -13221,15 +12020,6 @@ def back_donor(lay: "Layout", f, pos: str, certs_: "Certs") -> bool:
 
 
 def close_gaps(sess: str, dated: bool = False) -> list:
-    """After a call-out / refill, when nobody free could fill a spot: the hole goes to the BACK of the
-    formation, never the front (per school house):
-      - an empty Guide spot takes the Guide from the back-most flight behind it (never the Main Guide or an eval)
-      - an empty certified Command / Shadow row takes someone certified from the back-most flight behind it:
-        a trainee waiting there alone -> a lone marcher from the back first (else a back trainer - their trainee
-        sits out); the whole row pair empty -> the back-most pair (trainer + trainee) moves up together
-      - a trainee still left with nobody certified next to them goes to the STANDBY box (never marches alone)
-    Moves only Command / Shadow rows and Guide spots of flights in use - MID boxes and evals are never touched.
-    Hold write_lock. Returns lines."""
     data = dated_all() if dated else load_all()
     if sess not in data:
         return []
@@ -13254,20 +12044,20 @@ def close_gaps(sess: str, dated: bool = False) -> list:
     halls = list(dict.fromkeys((f["hall"] or "") for f in flights))
     for hall in halls:
         fl = [f for f in flights if (f["hall"] or "") == hall]
-        for i, f in enumerate(fl):   # Guides
+        for i, f in enumerate(fl):
             g = next((s for s in f["slots"] if s["pos"] == "Guide"), None)
             if not g or g["name"]:
                 continue
             for b in reversed(fl[i + 1:]):
                 bg = next((s for s in b["slots"] if s["pos"] == "Guide" and s["name"]), None)
                 if bg and not eval_tag(bg["name"]) and not (mg and key(untag(bg["name"])) == key(mg["name"])) \
-                        and not (key(untag(bg["name"])) in gk_c and is_lead_flight(lay, f)):   # (no GIT up front)
+                        and not (key(untag(bg["name"])) in gk_c and is_lead_flight(lay, f)):
                     nm = bg["name"]
                     setn(bg, "")
                     setn(g, nm)
                     lines.append(f"{where(f, g)}: {untag(nm)} moved up from {where(b, bg)} (the gap goes to the back)")
                     break
-        for i, f in enumerate(fl):   # Command / Shadow rows
+        for i, f in enumerate(fl):
             for pos in OTHER:
                 if pos in EVAL_ROWS:
                     continue
@@ -13287,7 +12077,7 @@ def close_gaps(sess: str, dated: bool = False) -> list:
                         if want_lone is True and has_tr:
                             continue
                         if not waiting and has_tr and not trn:
-                            continue   # (nowhere here for their trainee - take a lone one or nobody)
+                            continue
                         pick = (b, bc, bt, has_tr)
                         break
                     if pick:
@@ -13298,7 +12088,7 @@ def close_gaps(sess: str, dated: bool = False) -> list:
                 nm = bc["name"]
                 setn(bc, "")
                 setn(cert, nm)
-                if not waiting and has_tr:   # the whole pair moves up together
+                if not waiting and has_tr:
                     tn = bt["name"]
                     setn(bt, "")
                     setn(trn, tn)
@@ -13308,9 +12098,9 @@ def close_gaps(sess: str, dated: bool = False) -> list:
                     lines.append(f"{where(f, cert)}: {untag(nm)} moved up from {where(b, bc)}"
                                  + (f" to train {untag(trn['name'])} (the gap goes to the back)" if waiting else
                                     " (the gap goes to the back)"))
-                    if waiting and has_tr:   # their own trainee at the back has nobody now
+                    if waiting and has_tr:
                         benched.append((b, bt))
-        for f in fl:   # still alone: a trainee with nobody certified next to them
+        for f in fl:
             for pos in OTHER:
                 cert, trn = pair(f, pos)
                 if cert and trn and trn["name"] and not cert["name"] and not eval_tag(trn["name"]) \
@@ -13331,7 +12121,7 @@ def close_gaps(sess: str, dated: bool = False) -> list:
                 changes.append((r, c, "", untag(nm)))
                 where_to = "to the STANDBY box"
             lines.append(f"{where(f, t)}: trainee {untag(nm)} {where_to}, nobody certified left to march with them")
-    merged = {}   # (a cell emptied and then filled again in this pass: one write, from what it was to what it is)
+    merged = {}
     for r, c, o, n in changes:
         merged[(r, c)] = (r, c, merged[(r, c)][2] if (r, c) in merged else o, n)
     changes = [x for x in merged.values() if as_text(x[2]) != as_text(x[3])]
@@ -13342,8 +12132,6 @@ def close_gaps(sess: str, dated: bool = False) -> list:
 
 
 def roster_still_ahead(sess: str, dated: bool) -> bool:
-    """Is that roster still to come (not already marched)? The next day's tabs always are; today's real tab until the
-    session is over (SESSION_OVER)."""
     if dated:
         return True
     now = dt.datetime.now(TZ)
@@ -13352,7 +12140,6 @@ def roster_still_ahead(sess: str, dated: bool) -> bool:
 
 
 async def fill_run(inter: discord.Interaction, sessions: list, dated: bool):
-    """/roster -> Fill open spots."""
     await inter.response.defer()
     out = []
     async with write_lock:
@@ -13395,12 +12182,10 @@ def fill_text(plans, everyone: bool) -> str:
 
 
 async def eval_watch_loop():
-    """Every minute, if the Auto Assign box is ticked: open Command / Shadow row pairs get trainer / trainee
-    pairs. (Evals are only slotted by /autoassign.)"""
     while True:
         await asyncio.sleep(60)
         try:
-            kick_priority()   # in case a change never reached log_change
+            kick_priority()
             if not await asyncio.to_thread(auto_assign_on):
                 continue
             async with write_lock:
@@ -13411,17 +12196,14 @@ async def eval_watch_loop():
                     plans = None
             if plans:
                 _cache["t"] = 0
-                print(fill_text(plans, False))   # (details: the bot's own log only)
+                print(fill_text(plans, False))
                 await log_change("🔁 **Auto-assign completed** (open spots filled automatically)")
         except Exception as e:
             await alert("Automatic eval / pair slotting failed", e)
             await asyncio.sleep(300)
 
 
-# ------------------------------------------------------------- @Marching Morning / @Marching Afternoon
 def marching_ids() -> tuple:
-    """({session: Discord ids of everyone linked with /iam who has a spot on that roster - a flight slot, an
-    eval, a MID / Mini Mid / MEGA MID spot - and isn't skipping / away}, every linked Discord id)."""
     ids = {key(n): int(i) for _, i, _, n in load_links() if str(i).strip().isdigit()}
     out = {}
     for sess, (_, lay) in march_source().items():
@@ -13429,16 +12211,12 @@ def marching_ids() -> tuple:
                      if key(m["name"]) in ids and not (m["skip"] or m["away"])
                      and (any(s["pos"] in FILLABLE or s["pos"] in EVAL_ROWS for _, s in lay.slots_for(m["name"]))
                           or lay.group_slots_for(m["name"]))}
-    # the Trainer role: everyone listed as a trainer on the Trainers tab; the Evaluator role: everyone on the
-    # Evaluators list (Ready For Eval tab). Both lists re-read every 2 minutes.
     if time.time() - _list_keys["t"] > 120:
         _, tt = load_trainers()
-        _tt_cache.update(t=time.time(), tt=tt)   # the forms' dropdowns use it too
+        _tt_cache.update(t=time.time(), tt=tt)
         _, et = load_evals()
         _list_keys.update(t=time.time(), trainer={key(p["trainer"]) for p in tt.rows if p["trainer"]},
                           evaluator={key(v) for _, v in et.evaluators if v})
-    # (a trainer has to be on the roster too - someone deleted from the roster by hand loses the role even though
-    # their Trainers tab row is still there)
     on_roster = {key(m["name"]) for _, lay in recent_all().values() for m in lay.roster}
     out[TRAINER_KEY] = {ids[k] for k in _list_keys["trainer"] if k in ids and k in on_roster}
     out[EVALUATOR_KEY] = {ids[k] for k in _list_keys["evaluator"] if k in ids}
@@ -13448,11 +12226,10 @@ def marching_ids() -> tuple:
 _next_cache = {"t": 0.0, "data": None}
 
 
-MARCH_ROLES_NEXT = dt.time(17, 0)   # from 5 PM the Marching roles follow the next marching day's roster
+MARCH_ROLES_NEXT = dt.time(17, 0)
 
 
 def march_day(now=None) -> dt.date:
-    """The day the Marching roles are for: today (a weekday, before 5 PM), otherwise the next marching day."""
     now = now or dt.datetime.now(TZ)
     if is_march_day(now.date()) and now.time() < MARCH_ROLES_NEXT:
         return now.date()
@@ -13460,13 +12237,10 @@ def march_day(now=None) -> dt.date:
 
 
 def march_source() -> dict:
-    """The rosters the Marching roles follow: march_day's - on Morning / Afternoon if it's the roster's day
-    there, on the dated tabs if it's still waiting for the 7:30 PM rollover (5 - 7:30 PM, and the weekend).
-    The dated tabs are re-read every 2 minutes."""
     if roster_day() != march_day():
         try:
             if _next_cache["data"] is None or time.time() - _next_cache["t"] > 120:
-                tabs = next_tabs()   # (only the dated tabs FOR that day - otherwise Morning / Afternoon)
+                tabs = next_tabs()
                 _next_cache.update(data={s: load_tab(tabs[s][0].title) for s in SESSIONS
                                          if s in tabs and tabs[s][1] == march_day()}, t=time.time())
             if _next_cache["data"] and len(_next_cache["data"]) == len(SESSIONS):
@@ -13476,15 +12250,12 @@ def march_source() -> dict:
     return recent_all()
 
 
-TRAINER_KEY, EVALUATOR_KEY = "Trainer", "Evaluator"   # marching_ids / MARCH_ROLES entries for those roles
+TRAINER_KEY, EVALUATOR_KEY = "Trainer", "Evaluator"
 _list_keys = {"t": 0.0, "trainer": set(), "evaluator": set()}
-_role_warned = set()   # roles above the bot's own (it can't give them) - warned once
+_role_warned = set()
 
 
 async def sync_march_roles() -> list:
-    """Gives / takes the Marching / Trainer / Evaluator roles so they match the rosters and lists. Uses the
-    server's member list (Server Members Intent), so a role changed by hand is put right within a minute.
-    Returns a list of what changed."""
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else (client.guilds[0] if client.guilds else None)
     if not guild:
         return []
@@ -13493,30 +12264,29 @@ async def sync_march_roles() -> list:
     if not roles:
         return []
     want, linked = await asyncio.to_thread(marching_ids)
-    links_ = await asyncio.to_thread(load_links)   # (off the main loop - it can read the sheet)
+    links_ = await asyncio.to_thread(load_links)
     names = {**departed(), **{int(i): n for _, i, _, n in links_ if str(i).strip().isdigit()}}
     changed = []
     reasons = {TRAINER_KEY: ("On the Trainers tab", "Not on the Trainers tab"),
                EVALUATOR_KEY: ("On the Evaluators list", "Not on the Evaluators list")}
     for sess, role in roles.items():
-        if role >= guild.me.top_role:   # Discord won't let the bot give a role at or above its own
-            if role.id not in _role_warned:   # (journal only - the log channel isn't spammed every restart)
+        if role >= guild.me.top_role:
+            if role.id not in _role_warned:
                 _role_warned.add(role.id)
                 print(f"can't sync @{role.name}: it's above the Roster Bot role")
             continue
         why_in, why_out = reasons.get(sess, ("Slotted on the roster", "No spot on the roster"))
-        # Server Members Intent: the bot sees everyone who has the role, linked or not
         have = {m.id for m in role.members}
         w = want.get(sess, set())
         out = have - w
-        if sess in reasons:   # Trainer / Evaluator: only taken from linked people (an unlinked holder is left alone)
-            out &= linked | (departed_ids() - w)   # ...and from people taken off the roster (link gone with them)
+        if sess in reasons:
+            out &= linked | (departed_ids() - w)
         for uid in sorted(w - have):
             try:
                 await client.http.add_role(guild.id, uid, role.id, reason=why_in)
                 changed.append(f"+{role.name}: {names.get(uid, uid)}")
             except discord.NotFound:
-                pass   # not in the server
+                pass
         for uid in sorted(out):
             try:
                 await client.http.remove_role(guild.id, uid, role.id, reason=why_out)
@@ -13528,27 +12298,23 @@ async def sync_march_roles() -> list:
 
 
 def role_log(changed: list, src: str = "") -> str:
-    """Log-channel text for role changes: just that they were updated (which roles) - the names go to the bot's
-    own log (the caller prints them)."""
     roles = list(dict.fromkeys(c[1:].split(": ", 1)[0] for c in changed))
     return f"🏷️ **Roles updated**{src} ({', '.join('@' + r for r in roles)})"
 
 
 async def march_roles_loop():
-    """Every minute, if the Marching Roles box on the Communication tab is ticked: the @Marching Morning /
-    @Marching Afternoon roles follow the rosters."""
     while True:
         await asyncio.sleep(60)
         try:
             if not await asyncio.to_thread(roles_on):
                 continue
             changed = await sync_march_roles()
-            if changed:   # only post when someone's role actually changed
+            if changed:
                 print("marching roles:", "; ".join(changed))
                 await log_change(role_log(changed))
             guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else (client.guilds[0] if client.guilds else None)
             if guild:
-                try:   # the 'Not Linked' role + channel (its own try: never stops the roles above)
+                try:
                     n = await sync_unlinked(guild)
                     if n:
                         print(f"not-linked role: {n} changed")
@@ -13564,7 +12330,6 @@ async def march_roles_loop():
 
 
 def run_boxes() -> tuple:
-    """(Auto Assign 'Run once' ticked?, Marching Roles 'Run once' ticked?)."""
     b = comm_boxes(15)
     return b["run_auto"], b["run_roles"]
 
@@ -13576,25 +12341,23 @@ def untick_run(row: int):
 
 
 async def run_box_loop():
-    """Every 20 seconds: a ticked 'Run once' box on the Communication tab (only sheet editors can tick it)
-    runs that job once - a full /autoassign on both sessions, or a Marching roles update - then is unticked."""
     while True:
         await asyncio.sleep(20)
         try:
             auto, roles = await asyncio.to_thread(run_boxes)
             if auto:
-                await asyncio.to_thread(untick_run, AUTO_ROW + 1)   # first, so it can't run twice
+                await asyncio.to_thread(untick_run, AUTO_ROW + 1)
                 async with write_lock:
                     plans = await asyncio.to_thread(fill_plans, True)
                     await asyncio.to_thread(write_fill, plans)
                 _cache["t"] = 0
                 await announce_eval_waits(plans, roster_day())
-                print(fill_text(plans, True))   # (details: the bot's own log only)
+                print(fill_text(plans, True))
                 await log_change("🧩 **Auto-assign completed** (Run once box on the sheet)")
             if roles:
                 await asyncio.to_thread(untick_run, ROLES_ROW + 1)
                 changed = await sync_march_roles()
-                if changed:   # nothing posted when everything was already right
+                if changed:
                     print("marching roles:", "; ".join(changed))
                     await log_change(role_log(changed, " (Run once box on the sheet)"))
         except Exception as e:
@@ -13606,9 +12369,6 @@ EVT_EVALUEE, EVT_OFFICER, EVT_CLEAR = "Being evaluated", "The evaluator", "Take 
 
 
 def eval_tag_plan(lay: "Layout", who: str, act: str):
-    """(changes, message) - tags someone in a Command / Shadow row and the person next to them in that row pair:
-    the one picked as 'Being evaluated' gets [Comm Eval] / [Shad Eval] (from the row) and their partner
-    [Eval Officer] - or the other way round. 'Take the eval tags off': both back to their roster names."""
     k = key(who)
     hit = next(((f, s) for f in lay.flights for s in f["slots"]
                 if s["name"] and key(s["name"]) == k and s["pos"] in ("Command", "Shadow")), None)
@@ -13651,7 +12411,6 @@ async def eval_tag_run(inter: discord.Interaction, dated: bool, sess: str, who: 
     await inter.followup.send(f"✅ {msg} ({sess}{tag})", ephemeral=True)
     await log_change(f"🏷️ {msg} ({sess}{tag}), by {inter.user.display_name}")
     await refresh_posted_after(inter, [sess], dated)
-
 
 
 @tree.command(name="roster", description="Roster tools: trainees, school house, pairs, evals, positions (Admins: post, auto-assign...)")
@@ -13807,17 +12566,15 @@ async def roster_cmd(inter: discord.Interaction, name: str | None = None, user: 
             ("which", "Which late call-out?", labels, labels[0])], go, "Excuse it", "/roster excuse")
 
     def needs_name(fn, what):
-        """Trainer items that are always about someone: the name from the command, or pick it (by role / cert)."""
         async def go(i):
             if name:
                 return await fn(i, name)
             await pick_person(i, what, fn)
         return go
-    # Trainers: the people-side of the roster. Superflight Admin also gets everything that runs the roster.
     trainer_items = {
         "Trainee (add, take off, or accountability)": lambda i: trainee_cmd.callback(i, name=name),
         "Change someone's school house": needs_name(lambda i, n: changehall.callback(i, name=n),
-                                                    "Change someone's school house"),   # (= the menu labels)
+                                                    "Change someone's school house"),
         "Trainer (add or remove, Trainers tab)": lambda i: trainer_cmd.callback(i, name=name),
         "Pair (trainer and trainee)": lambda i: pair_cmd.callback(i, trainer=None, trainee=name),
         "Evals (Ready For Eval list)": lambda i: evals.callback(i, name=name),
@@ -13838,7 +12595,7 @@ async def roster_cmd(inter: discord.Interaction, name: str | None = None, user: 
         "🔗 Link a Discord account to a roster name": link_,
     }
     items = ({**admin_items, **trainer_items} if has_role(inter, ADMIN_ROLE) else trainer_items)
-    if has_role(inter, EVALUATOR_ROLE, ADMIN_ROLE, *OFFICER_ROLES):   # (Evaluators, Officers, Superflight Admin)
+    if has_role(inter, EVALUATOR_ROLE, ADMIN_ROLE, *OFFICER_ROLES):
         items["🏷️ Eval tags (tag an eval pair, or take the tags off)"] = evaltag_
     await pick_then(inter, "Roster", "What do you want to do?" + (f" ({untag(name)})" if name else ""), items,
                     "/roster")
@@ -13849,7 +12606,6 @@ ROSTER_TEST = "Test - DM it to me (or pick who)"
 
 
 async def roster_test_to(inter: discord.Interaction, day: dt.date, sessions: list):
-    """Test: who gets the DM - starts on you; @ others (type their name in the box) to add or swap them in."""
     uid = inter.user.id
     v = discord.ui.View(timeout=900)
     sel = discord.ui.UserSelect(placeholder="Who gets the test? (type to find someone)", min_values=1, max_values=10,
@@ -13876,15 +12632,14 @@ async def roster_test_to(inter: discord.Interaction, day: dt.date, sessions: lis
                               "swap them in, then press **Send test**.", v)
 
 
-PANEL_TOMORROW = "Tomorrow only (skip tomorrow Morning / Afternoon / both)"   # (a PANEL_KINDS key)
-NEXT_PANEL_CLOSE = dt.time(18, 0)   # the offered Skip panel closes at 6 PM the evening before its day
+PANEL_TOMORROW = "Tomorrow only (skip tomorrow Morning / Afternoon / both)"
+NEXT_PANEL_CLOSE = dt.time(18, 0)
 
 
 AUTO_PANELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_skip_panels.json")
 
 
 def auto_panel_days() -> list:
-    """Days (ISO) the bot already put up an automatic Skip panel for (so one is never posted twice)."""
     try:
         with open(AUTO_PANELS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -13893,14 +12648,10 @@ def auto_panel_days() -> list:
 
 
 def panel_until(day: dt.date) -> dt.datetime:
-    """When a day's Skip panel buttons go away: that morning's automatic push (PUSH_TIMES Morning, 6:50 AM)."""
     return dt.datetime.combine(day, dt.time(*PUSH_TIMES["Morning"]), tzinfo=TZ)
 
 
 def extend_open_panels() -> int:
-    """Once at startup: an automatic one-day panel (from before this) that still closes at 6 PM the evening before
-    now keeps its buttons until that morning's push - its auto-assign still runs at the old 6 PM time. Returns how
-    many it changed."""
     items, reg, n = panel_expiries(), panel_registry(), 0
     for it in items:
         fd = it.get("fill_day")
@@ -13921,14 +12672,10 @@ def extend_open_panels() -> int:
 
 
 async def auto_skip_panel():
-    """Right after a rollover (which only happens with Roster Rollover ticked - unticked = no rollover, so no panel
-    either): the roster on Morning / Afternoon is roster_day's, so a Tomorrow-only Skip panel goes up in
-    #accountability-issues for the marching day after it, closing at 6 PM the evening before that day, then
-    auto-assigning it (and the roster posts itself 30 minutes later)."""
     rd = roster_day()
     target = next_weekday(rd)
-    close = dt.datetime.combine(target - dt.timedelta(days=1), NEXT_PANEL_CLOSE, tzinfo=TZ)   # the auto-assign
-    until = panel_until(target)   # the buttons stay until that morning's push (6:50 AM)
+    close = dt.datetime.combine(target - dt.timedelta(days=1), NEXT_PANEL_CLOSE, tzinfo=TZ)
+    until = panel_until(target)
     days = auto_panel_days()
     if target.isoformat() in days or dt.datetime.now(TZ) >= close:
         return
@@ -13951,7 +12698,6 @@ PENDING_PANELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
 
 
 def pending_panels() -> list:
-    """Skip panels asked for before the rollover: [{day, target, close, by}] - posted right after it."""
     try:
         with open(PENDING_PANELS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -13965,8 +12711,6 @@ def save_pending_panels(items: list):
 
 
 async def post_pending_panels():
-    """Every minute (after the next-day sync): a waiting Skip panel whose day has become the real roster is
-    posted now. One whose close time passed first (the rollover was off / the bot was down) is dropped, and said."""
     items = pending_panels()
     if not items:
         return
@@ -13976,9 +12720,9 @@ async def post_pending_panels():
         day, close = dt.date.fromisoformat(it["day"]), dt.datetime.fromisoformat(it["close"])
         target = dt.date.fromisoformat(it["target"])
         if target.isoformat() in auto_panel_days():
-            continue   # the automatic one after the rollover already covers it
+            continue
         if rd < day and now < close:
-            keep.append(it)   # not rolled over yet
+            keep.append(it)
             continue
         if now >= close or rd > day:
             await log_change(f"⚠️ The {day_text(target)} Skip panel {it['by']} asked for wasn't posted: "
@@ -13999,20 +12743,17 @@ async def post_pending_panels():
     save_pending_panels(keep)
 
 
-# ------------------------------------------------------------- free trainer -> suggested trainee
 PAIR_SUG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pair_suggestions.json")
 
 
 def pair_sugs() -> dict:
-    """{'next': id counter, 'items': {id: {trainer, trainee, channel, message}}, 'passed': {trainer key: [trainee
-    keys 'Someone else' was pressed for]}}."""
     try:
         with open(PAIR_SUG_FILE, encoding="utf-8") as f:
             d = json.load(f)
     except Exception:
         d = {}
     return {"next": d.get("next", 1), "items": d.get("items", {}), "passed": d.get("passed", {}),
-            "auto": d.get("auto", {}), "day": d.get("day", "")}   # (day: the last daily round, see suggest_pairs)   # (auto: paired by the bot - kept for Undo)
+            "auto": d.get("auto", {}), "day": d.get("day", "")}
 
 
 def save_pair_sugs(d: dict):
@@ -14021,16 +12762,13 @@ def save_pair_sugs(d: dict):
 
 
 def track_of(m: dict | None) -> str | None:
-    """'Drill' or 'AL' - which side someone is on, from their role: Drill / AL Prospective (any certs), Drill / AL
-    leadership; Black Rope = Drill, Green / Yellow / Red Rope = AL; Superflight Admin (SFA) = Drill. None = can't
-    tell (C & S Cert...)."""
     if not m:
         return None
     role = role_orig(m["role"] or "").lower()
     tags = {tag_orig(t.strip()).upper() for t in re.findall(r"\[([^\]]*)\]", m.get("name") or "")}
     if "drill" in role or role in ("black rope", "superflight admin", "black rope admin") or tags & {"SFA", "BRA"} \
             or role in ("main guide", "freestyle commander", "regulation commander", "black rope guard",
-                        "new officer????", "drill recruitment officer") or "BR" in tags:   # (Drill officer Roles, [BR])
+                        "new officer????", "drill recruitment officer") or "BR" in tags:
         return "Drill"
     if role.startswith("al ") or role in ("green rope", "yellow rope", "red rope"):
         return "AL"
@@ -14038,9 +12776,6 @@ def track_of(m: dict | None) -> str | None:
 
 
 def pick_trainee_for(trainer: str, lays: dict, tt, certs_: "Certs", skip: set):
-    """The best trainee for a free trainer: no trainer yet, not C&S, not a trainer, not in `skip`. Same side first
-    (Drill Prospective trainees with Black Ropes / Drill C&S, AL Prospective with AL C&S), then one cert (closest to
-    their eval), then the trainer's school house, then the trainees who've marched least lately."""
     roster = {key(m["name"]): m for lay in lays.values() for m in lay.roster}
     t = roster.get(key(trainer))
     house = (t["house"] if t else "").lower()
@@ -14049,8 +12784,6 @@ def pick_trainee_for(trainer: str, lays: dict, tt, certs_: "Certs", skip: set):
     for s in SESSIONS:
         counts.update(march_counts(s))
     trainers = {key(p["trainer"]) for p in tt.rows}
-    # Drill and AL get trainers equally: a trainer who isn't on the trainee's side (or can't be told) goes to
-    # the side with the smaller share of its trainees paired
     have, want = collections.Counter(), collections.Counter()
     for k, m in roster.items():
         if k in trainers or certs_.label(m["name"]) == "C&S" or cant_march(m, {}):
@@ -14067,10 +12800,9 @@ def pick_trainee_for(trainer: str, lays: dict, tt, certs_: "Certs", skip: set):
         one = len(certs_.explicit.get(k, set())) == 1
         same = bool(house) and m["house"].lower() == house
         e_track = track_of(m)
-        # 0 = same side, 1 = can't tell, 2 = the other side (still suggested if nobody else is free)
-        side = 0 if t_track and t_track == e_track else 1   # (other side / can't tell: the less-trained side first)
+        side = 0 if t_track and t_track == e_track else 1
         out.append(((side, not same, share.get(e_track, 1.0) if side else 0, not one, counts.get(k, 0),
-                     m["name"].lower()), m["name"]))   # (same hall before everything but the side)
+                     m["name"].lower()), m["name"]))
     return min(out)[1] if out else None
 
 
@@ -14097,8 +12829,6 @@ def eval_wait_dm(name: str, pos: str, day: str) -> str:
 
 
 async def announce_eval_waits(plans, day: dt.date):
-    """After an auto-assign: every eval that didn't happen because MID would have been too short goes in the log,
-    with a 'Tell <name>' button (Superflight Admin) that DMs them why."""
     try:
         await _announce_eval_waits(plans, day)
     except Exception as e:
@@ -14124,7 +12854,6 @@ async def _announce_eval_waits(plans, day: dt.date):
 
 
 class EvalWaitButton(discord.ui.DynamicItem[discord.ui.Button], template=r"evalwait:(?P<act>tell|no):(?P<wid>\d+)"):
-    """Under an 'eval didn't fit - not enough MID' log message: Tell them (a DM) / Don't. Superflight Admin only."""
 
     def __init__(self, act: str, wid: str):
         tell = act == "tell"
@@ -14169,7 +12898,6 @@ class EvalWaitButton(discord.ui.DynamicItem[discord.ui.Button], template=r"evalw
 
 
 class PairSuggestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pairsug:(?P<act>ok|next|stop):(?P<sid>\d+)"):
-    """Under a 'free trainer -> suggested trainee' message: Pair them / Someone else. Superflight Admin only."""
 
     def __init__(self, act: str, sid: str):
         label, emoji, style = {"ok": ("Pair them", "✅", discord.ButtonStyle.success),
@@ -14189,7 +12917,7 @@ class PairSuggestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pa
         it = d["items"].get(self.sid)
         if not it:
             return await inter.response.send_message("This suggestion is done already.", ephemeral=True)
-        if self.act == "stop":   # the trainer: Takes Trainees -> No (they're never suggested a trainee again)
+        if self.act == "stop":
             await inter.response.defer()
             async with write_lock:
                 ws, tt = await asyncio.to_thread(load_trainers)
@@ -14206,7 +12934,7 @@ class PairSuggestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pa
                         "to undo).", view=None)
             await log_change(f"🚫 **{it['trainer']}** set to Takes Trainees: No on the {TRAINERS_TAB} tab (from a "
                              f"pair suggestion), by {inter.user.display_name}")
-            return   # (their suggested trainee goes to another trainer in the next daily round)
+            return
         if self.act == "next":
             d["passed"].setdefault(key(it["trainer"]), []).append(key(it["trainee"]))
             d["items"].pop(self.sid)
@@ -14228,7 +12956,6 @@ class PairSuggestButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pa
 
 
 class PairUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pairsug:undo:(?P<sid>\d+)"):
-    """Under a suggestion the bot paired by itself: Undo (Superflight Admin only)."""
 
     def __init__(self, sid: str):
         super().__init__(discord.ui.Button(label="Undo", emoji="↩️", style=discord.ButtonStyle.secondary,
@@ -14256,7 +12983,7 @@ class PairUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pairs
                 await asyncio.to_thread(safe_write, ws, tt, [(p["row"], c["trainee"], p["trainee"], ""),
                                                              (p["row"], c["ecerts"], p["ecerts"], ""),
                                                              (p["row"], c["for"], p["for"], "")])
-        d["passed"].setdefault(key(it["trainer"]), []).append(key(it["trainee"]))   # (suggest someone else next)
+        d["passed"].setdefault(key(it["trainer"]), []).append(key(it["trainee"]))
         save_pair_sugs(d)
         await inter.message.edit(content=f"{inter.message.content}\n↩️ Undone by {inter.user.display_name}"
                                  + ("" if same else " (they weren't paired any more)"), view=None)
@@ -14268,7 +12995,6 @@ class PairUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"pairs
 
 
 class _BotInter:
-    """Stands in for an interaction when the bot pairs people by itself (do_pair's replies are kept, not sent)."""
     def __init__(self, who: str):
         self.user = type("BotUser", (), {"display_name": who})()
         self.followup, self.said = self, []
@@ -14278,16 +13004,12 @@ class _BotInter:
 
 
 async def auto_pair_due():
-    """Half an hour before the roster rollover (Sun-Thu): every suggestion nobody answered is paired by the
-    bot, with an Undo button - so trainers don't march another day without a trainee (different halls too: the
-    suggestion was already the same hall if anyone there was free)."""
     now = dt.datetime.now(TZ)
     roll = dt.datetime.combine(now.date(), NEXT_ROLL, tzinfo=now.tzinfo)
     if now.weekday() in (4, 5) or not (roll - dt.timedelta(minutes=30) <= now < roll):
         return
     d = pair_sugs()
-    todo = [(sid, it) for sid, it in d["items"].items() if not it.get("held")][:3]   # (~10 sheet reads a pair:
-    # 3 a minute stays under Google's 60 reads/minute next to the rest of the bot - the half hour covers 90)
+    todo = [(sid, it) for sid, it in d["items"].items() if not it.get("held")][:3]
     if not todo:
         return
     for sid, it in todo:
@@ -14319,36 +13041,29 @@ async def auto_pair_due():
 
 
 def not_good(lays: dict, name: str) -> str:
-    """Their Status (AFI, Waiver...) if it isn't Good on either session's roster, else '' - such people are
-    never suggested or paired."""
     k = key(name)
     return next((m["away"] for lay in lays.values() for m in lay.roster if key(m["name"]) == k and m["away"]), "")
 
 
 def free_trainer_list(tt, certs_: "Certs") -> list:
-    """Trainers on the Trainers tab with no trainee who can take one (C&S, Takes Trainees not No)."""
     return [p["trainer"] for p in tt.rows
             if p["trainer"] and not p["trainee"] and not p["off"] and certs_.label(p["trainer"]) == "C&S"]
 
 
-PAIR_SUGGEST_AT = dt.time(9, 0)   # the daily round of new suggestions (Central)
+PAIR_SUGGEST_AT = dt.time(9, 0)
 
 
 async def suggest_pairs(now_too: bool = True, only: str | None = None):
-    """Every minute: each free trainer gets one suggested trainee in the log channel (Pair them / Someone else).
-    A suggestion that's out of date (the trainer got a trainee some other way, or the trainee was paired / taken
-    off) loses its buttons. Each trainee is only suggested to one trainer at a time."""
     data = await asyncio.to_thread(load_all)
     _, tt = await asyncio.to_thread(load_trainers)
     lays = {s: l for s, (_, l) in data.items()}
     certs_ = Certs(list(lays.values()))
     d, changed = pair_sugs(), False
     now = dt.datetime.now(TZ)
-    # (the daily round also clears suggestions the 7 PM auto-pair couldn't make - their trainer gets someone new)
     drop_held = not now_too and now.time() >= PAIR_SUGGEST_AT and d["day"] != now.date().isoformat()
     free = {key(n): n for n in free_trainer_list(tt, certs_) if not not_good(lays, n)}
     names = roster_names(data)
-    for sid, it in list(d["items"].items()):   # out of date?
+    for sid, it in list(d["items"].items()):
         tk, ek = key(it["trainer"]), key(it["trainee"])
         if tk in free and ek in names and tt.pair_of(it["trainee"])[1] is None and not not_good(lays, it["trainee"])                 and certs_.label(it["trainee"]) != "C&S" and not (it.get("held") and drop_held):
             continue
@@ -14364,11 +13079,11 @@ async def suggest_pairs(now_too: bool = True, only: str | None = None):
             await msg.edit(content=f"{msg.content}\n-# No longer needed - {why}.", view=None)
         except discord.HTTPException:
             pass
-    for k in list(d["passed"]):   # a trainer who isn't free any more starts fresh next time
+    for k in list(d["passed"]):
         if k not in free:
             d["passed"].pop(k)
             changed = True
-    for sid, it in d["items"].items():   # posted before the 'Shouldn't be training' button: add it
+    for sid, it in d["items"].items():
         if it.get("v") != 3 and not it.get("held"):
             try:
                 ch_ = client.get_channel(it["channel"]) or await client.fetch_channel(it["channel"])
@@ -14380,7 +13095,7 @@ async def suggest_pairs(now_too: bool = True, only: str | None = None):
                 pass
             it["v"], changed = 3, True
     today = dt.datetime.now(TZ)
-    if not now_too:   # (the minute loop: new suggestions once a day, at PAIR_SUGGEST_AT)
+    if not now_too:
         if today.time() < PAIR_SUGGEST_AT or d["day"] == today.date().isoformat():
             if changed:
                 save_pair_sugs(d)
@@ -14390,7 +13105,7 @@ async def suggest_pairs(now_too: bool = True, only: str | None = None):
     taken = {key(it["trainee"]) for it in d["items"].values()}
     ch = None
     for tk, trainer in sorted(free.items()):
-        if tk in have or (only and tk != only):   # (only: a button asked for this trainer's next suggestion)
+        if tk in have or (only and tk != only):
             continue
         e = pick_trainee_for(trainer, lays, tt, certs_, taken | set(d["passed"].get(tk, [])))
         if not e:
@@ -14415,9 +13130,7 @@ async def suggest_pairs(now_too: bool = True, only: str | None = None):
         save_pair_sugs(d)
 
 
-# ------------------------------------------------------------- skipped days (no SuperFlight)
 def parse_day(text: str):
-    """'11/25', '11/25/2026', '11-25-26' -> a date (no year = the next time that date comes), or None."""
     m = re.fullmatch(r"\s*(\d{1,2})[/-](\d{1,2})(?:[/-](\d{2,4}))?\s*", text or "")
     if not m:
         return None
@@ -14434,7 +13147,6 @@ def parse_day(text: str):
 
 
 def upcoming_off_entries() -> list:
-    """['2026-11-26', '2026-11-25|Afternoon', ...] still to come, in date order."""
     today = dt.datetime.now(TZ).date().isoformat()
     st = off_state()
     return sorted([d for d in st["days"] if d >= today] + [h for h in st["half"] if h.split("|")[0] >= today])
@@ -14449,9 +13161,6 @@ def off_entries_text() -> str:
 
 
 async def add_off_days(inter: discord.Interaction, text: str):
-    """No SuperFlight for a session, a day or a range ('11/25 afternoon - 11/29'). Whole days work like before;
-    a single session off: its auto-assign, roster post and morning / afternoon DMs are skipped, the other session
-    runs as normal."""
     entries, err = parse_off_range(text)
     today = dt.datetime.now(TZ).date()
     if err:
@@ -14477,8 +13186,6 @@ async def add_off_days(inter: discord.Interaction, text: str):
             st["half"] = [h for h in st["half"] if not h.startswith(ds + "|")]
             whole.add(ds)
     save_off_state(st)
-    # whole days: nothing automatic for them (same as one skipped day); a session only: it's left out of that day's
-    # auto-assign / automatic post
     closed = await close_panels_for(whole, "📅 **No SuperFlight that day**, these Skip buttons are closed.") if whole else 0
     items = []
     for a in auto_posts():
@@ -14516,7 +13223,6 @@ async def add_off_days(inter: discord.Interaction, text: str):
 
 
 async def remove_off_days(inter: discord.Interaction, text: str):
-    """SuperFlight is back on for a session, a day or a range (the same way of typing it as skipping)."""
     entries, err = parse_off_range(text)
     if err:
         return await inter.response.send_message(err, ephemeral=True)
@@ -14529,7 +13235,7 @@ async def remove_off_days(inter: discord.Interaction, text: str):
         ds = d.isoformat()
         if ds in st["days"]:
             st["days"].remove(ds)
-            if sess:   # one session back on: the other stays off
+            if sess:
                 st["half"].append(f"{ds}|{next(x for x in SESSIONS if x != sess)}")
             else:
                 whole_back = True
@@ -14553,8 +13259,6 @@ async def remove_off_days(inter: discord.Interaction, text: str):
 
 
 async def close_panels_for(days: set, why: str) -> int:
-    """Skip panels set to auto-assign one of these days (ISO): buttons taken away, the message says why, and
-    no auto-assign. Returns how many."""
     items, keep, n = panel_expiries(), [], 0
     for it in items:
         if it.get("fill_day") not in days:
@@ -14592,7 +13296,6 @@ async def add_off_day(inter: discord.Interaction, text: str):
     st["days"].append(d.isoformat())
     save_off_state(st)
     ds = d.isoformat()
-    # nothing automatic for that day any more: its Skip panel, auto-post, and the 'already posted a panel' mark
     closed = await close_panels_for({ds}, f"📅 **No SuperFlight on {day_text(d)}**, these Skip buttons are closed.")
     save_auto_posts([a for a in auto_posts() if a.get("day") != ds])
     try:
@@ -14600,12 +13303,12 @@ async def add_off_day(inter: discord.Interaction, text: str):
             json.dump([x for x in auto_panel_days() if x != ds], f)
     except OSError:
         pass
-    async with write_lock:   # a dated tab for that day is swapped for the next marching day's
+    async with write_lock:
         notes = await asyncio.to_thread(sync_next_day)
     for n in notes:
         await log_change(n[:1900])
     if closed and await asyncio.to_thread(rollover_on):
-        await auto_skip_panel()   # the panel for the next marching day instead
+        await auto_skip_panel()
     extra = ""
     if posted_rosters().get("Morning", {}).get("day") == ds or posted_rosters().get("Afternoon", {}).get("day") == ds:
         extra = f"\n⚠️ {day_text(d)}'s roster was already posted in #{ROSTER_CHANNEL}."
@@ -14619,7 +13322,7 @@ async def add_off_day(inter: discord.Interaction, text: str):
 
 
 async def remove_off_day(inter: discord.Interaction, ds: str):
-    if "|" in ds:   # just one session was off
+    if "|" in ds:
         d, _, sess = ds.partition("|")
         return await remove_off_days(inter, f"{dt.date.fromisoformat(d).strftime('%m/%d/%Y')} {sess}")
     await inter.response.defer(ephemeral=True)
@@ -14629,12 +13332,11 @@ async def remove_off_day(inter: discord.Interaction, ds: str):
     d = dt.date.fromisoformat(ds)
     st["days"].remove(ds)
     save_off_state(st)
-    async with write_lock:   # the dated tabs go back to that day if it's the next marching day
+    async with write_lock:
         notes = await asyncio.to_thread(sync_next_day)
     for n in notes:
         await log_change(n[:1900])
     target = next_day_date()
-    # a Skip panel posted for the day after it (because it was skipped) is for the wrong day now
     later = {x for x in auto_panel_days() if x > target.isoformat()}
     closed = await close_panels_for(later, f"📅 **{day_text(d)} is back on**, these Skip buttons are closed; "
                                            "a new panel is up for the right day.") if later else 0
@@ -14648,7 +13350,6 @@ async def remove_off_day(inter: discord.Interaction, ds: str):
 
 
 async def roster_post_run(inter: discord.Interaction, day: dt.date, sessions: list, test_to: list | None = None):
-    """Posts the roster pictures in #rosters - or, with test_to (Discord ids), only DMs them to those people."""
     await inter.response.defer(ephemeral=True)
     tabs = await asyncio.to_thread(tabs_for_day, day, sessions)
     if not tabs:
@@ -14657,7 +13358,6 @@ async def roster_post_run(inter: discord.Interaction, day: dt.date, sessions: li
                                       mode="test" if test_to else "channel", to=test_to)
     await inter.followup.send(note, ephemeral=True)
     await log_change(f"{note}, by {inter.user.display_name}")
-    # (the next day's Skip panel goes up by itself after the rollover - auto_skip_panel)
 
 
 STRETCH_PICK = ["On - fill everything it can (default)", "Off - no stretching"]
@@ -14692,7 +13392,7 @@ async def autoassign_run(inter: discord.Interaction, session: app_commands.Choic
 
     async def go(i):
         async with write_lock:
-            fresh = await asyncio.to_thread(fill_plans, True, sessions, stretch, dated)  # again, in case the sheet moved
+            fresh = await asyncio.to_thread(fill_plans, True, sessions, stretch, dated)
             await asyncio.to_thread(write_fill, fresh)
         _cache["t"] = 0
         await announce_eval_waits(fresh, (await asyncio.to_thread(next_roster_day)) if dated else roster_day())
@@ -14707,8 +13407,6 @@ async def autoassign_run(inter: discord.Interaction, session: app_commands.Choic
                       go)
 
 
-# ------------------------------------------------------------- /undo
-# ------------------------------------------------------------- /troll (Superflight Admin only)
 TROLL_ADD, TROLL_RM, TROLL_LIST = "Add", "Remove", "List"
 
 
@@ -14814,9 +13512,7 @@ async def undo(inter: discord.Interaction):
 
 
 def apply_undo(b) -> tuple[int, list]:
-    """Puts every cell in batch b back to what it was before. If anyone changed one of them since, it
-    changes nothing and returns (0, [what changed]). Otherwise (cells put back, [])."""
-    first, last, sheets = {}, {}, {}  # per cell: before the command / what the bot left in it
+    first, last, sheets = {}, {}, {}
     for ws, rng, before, after in b["changes"]:
         first.setdefault((ws.id, rng), before)
         last[(ws.id, rng)] = after
@@ -14832,8 +13528,8 @@ def apply_undo(b) -> tuple[int, list]:
         ws.batch_update([{"range": r, "values": [[v == "TRUE" if v in ("TRUE", "FALSE") else v]]}
                          for (s, r), v in first.items() if s == sid], value_input_option="RAW")
     if any(ws.title in SESSIONS or ws.title == TRAINERS_TAB for ws in sheets.values()):
-        _priority_dirty["on"] = True   # it may have put a rope / cert / pair back
-    for ws in sheets.values():  # an undone /trainee add or remove changes where the roster ends
+        _priority_dirty["on"] = True
+    for ws in sheets.values():
         if ws.title in SESSIONS:
             fix_roster_tab(ws)
     return len(first), []
@@ -14859,13 +13555,7 @@ async def do_undo(inter, b):
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-# ------------------------------------------------------------- /reset
 def plan_reset(lay: Layout, clear_boxes: bool, keep: set = frozenset(), keep_jodies: bool = False):
-    """Everyone out of every marching slot on this tab: every Guide / Command / Shadow name in every flight
-    (eval-tagged names and old-style eval rows too - their label goes back to Command / Shadow), and every
-    MID / Mini Mid / MEGA MID spot - and every Training? box is unticked (/autoassign ticks it again for each
-    trainee it places). clear_boxes also unticks every Skipping box (Standby boxes are left alone).
-    Returns (changes, report)."""
     changes, flights, groups, trained = [], {}, {}, 0
     for f in lay.flights:
         hall = f" · {f['hall']}" if f["hall"] else ""
@@ -14876,7 +13566,7 @@ def plan_reset(lay: Layout, clear_boxes: bool, keep: set = frozenset(), keep_jod
             if s["name"] and (s["pos"] in FILLABLE or s["pos"] in EVAL_ROWS):
                 changes.append((s["row"], s["name_col"], s["name"], ""))
                 flights[f"{f['flight']}{hall}"] = flights.get(f"{f['flight']}{hall}", 0) + 1
-            if s["pos"] in EVAL_ROWS:  # old-style eval row (label changed by hand): back to Command / Shadow
+            if s["pos"] in EVAL_ROWS:
                 pos = next((p for p, lab in EVAL_ROW.items() if lab == s["pos"]), None) or \
                     next((p for p, lab in EVAL_ROW.items() if any(x["pos"] == lab for x in f["slots"])), "Shadow")
                 changes.append((s["row"], s["label_col"], s["label"], pos))
@@ -14888,14 +13578,14 @@ def plan_reset(lay: Layout, clear_boxes: bool, keep: set = frozenset(), keep_jod
     boxes = 0
     if clear_boxes:
         for m in lay.roster:
-            if key(m["name"]) in keep:   # put there by the Next Day tab for today - they're still out
+            if key(m["name"]) in keep:
                 continue
             for k in ("skip",):
                 if k in lay.cols and m[k]:
                     changes.append((m["row"], lay.cols[k], True, False))
                     boxes += 1
     jcells = []
-    if not keep_jodies:   # the Jodies box is for one day too: emptied (a reassign keeps it)
+    if not keep_jodies:
         _, jcells = lay.jodies_cells()
         lay.editable |= set(jcells)
         changes += [(r, c, cell(lay.grid, r, c), "") for r, c in jcells]
@@ -14904,9 +13594,6 @@ def plan_reset(lay: Layout, clear_boxes: bool, keep: set = frozenset(), keep_jod
 
 
 def reset_plans(clear_boxes: bool, sessions=SESSIONS, which=("today",), keep_jodies: bool = False):
-    """[(session, ws, layout, changes, report)] for these sessions - read fresh every time.
-    which: 'today' = the real Morning / Afternoon tabs, 'tomorrow' = the next day's dated tabs. On the dated tabs
-    the Skipping boxes always stay - they're the 'Skip tomorrow' marks people made."""
     out = []
     if "today" in which:
         for sess in sessions:
@@ -14922,17 +13609,12 @@ def reset_plans(clear_boxes: bool, sessions=SESSIONS, which=("today",), keep_jod
 
 
 def spots_of(lay: "Layout", name: str) -> list:
-    """Every spot someone holds on a tab: [(kind 'slot' / 'spot', flight or None, slot / spot dict, where)]."""
     out = [("slot", f, s, where(f, s)) for f, s in lay.slots_for(name) if s["pos"] in FILLABLE]
     out += [("spot", None, g, g["group"]) for g in lay.group_slots_for(name)]
     return out
 
 
 async def swap_run(inter: discord.Interaction, dated: bool, sess: str, a: str, b: str):
-    """/roster -> Swap two people: they trade spots (flight slot or MID spot) on that roster, exactly as they are -
-    nobody else moves. Each takes their own Training? tick with them into a flight row (a trainee stays marked
-    training). One of them may be unslotted: then the other just comes out and they go in. Someone in an eval
-    can't be swapped (end the eval first). A posted roster's picture is redrawn."""
     await inter.response.defer()
     async with write_lock:
         data = await asyncio.to_thread(dated_all if dated else load_all)
@@ -14978,7 +13660,7 @@ async def swap_run(inter: discord.Interaction, dated: bool, sess: str, a: str, b
             put(sa[0], na, nb)
         if sb:
             put(sb[0], nb, na)
-        for n, other_spots in ((na, sb), (nb, sa)):   # whoever goes into a MID box must be able to march MID
+        for n, other_spots in ((na, sb), (nb, sa)):
             if other_spots and other_spots[0][0] == "spot" and other_spots[0][2]["group"] in MID_GROUPS \
                     and not can_mid(lay.by_key.get(key(n))):
                 return await inter.followup.send(f"**{n}** can't go in {other_spots[0][2]['group']} - only ropes / "
@@ -14991,8 +13673,6 @@ async def swap_run(inter: discord.Interaction, dated: bool, sess: str, a: str, b
 
 
 async def refresh_posted_after(inter: discord.Interaction, sessions: list, dated: bool):
-    """After Auto-assign / Reassign: if that day's roster is already posted in #rosters, its picture is redrawn in
-    the same message (no new ping) so the posted roster never goes out of date."""
     day = await asyncio.to_thread(next_roster_day) if dated else roster_day()
     lines = []
     for s in sessions:
@@ -15005,8 +13685,6 @@ async def refresh_posted_after(inter: discord.Interaction, sessions: list, dated
 
 
 async def reassign_now(i, sessions: list, stretch: bool, dated: bool, where_: str = ""):
-    """Reassign itself (already confirmed; the interaction is already answered): every slot / MID spot emptied
-    (Skipping, Standby and Jodies kept), then a full auto-assign, posted roster redrawn."""
     which = ("tomorrow",) if dated else ("today",)
     async with write_lock:
         for _, ws, lay, ch, _ in await asyncio.to_thread(reset_plans, False, sessions, which, True):
@@ -15027,8 +13705,6 @@ async def reassign_now(i, sessions: list, stretch: bool, dated: bool, where_: st
 
 async def reassign_run(inter: discord.Interaction, session: app_commands.Choice[str] | None, stretch: bool,
                        dated: bool = False):
-    """Reassign: Reset (every slot / MID spot emptied, Training? unticked) and then a full Auto-assign, in one go.
-    The Skipping boxes are NEVER unticked (Standby boxes and the Jodies box stay too). One /undo puts it all back."""
     sessions = which_sessions(session)
     which = ("tomorrow",) if dated else ("today",)
     plans = await asyncio.to_thread(reset_plans, False, sessions, which, True)
@@ -15096,7 +13772,7 @@ async def reset_run(inter: discord.Interaction, session: app_commands.Choice[str
 
 async def do_reset(inter, clear_boxes: bool, sessions=SESSIONS, which=("today",)):
     async with write_lock:
-        plans = await asyncio.to_thread(reset_plans, clear_boxes, sessions, which)  # fresh, in case the sheet moved
+        plans = await asyncio.to_thread(reset_plans, clear_boxes, sessions, which)
         for sess, ws, lay, ch, _ in plans:
             if ch:
                 await asyncio.to_thread(safe_write, ws, lay, ch)
@@ -15106,7 +13782,6 @@ async def do_reset(inter, clear_boxes: bool, sessions=SESSIONS, which=("today",)
     await log_change(f"{msg[:1900]}\nBy {inter.user.display_name}")
 
 
-# ------------------------------------------------------------- trainer / trainee pairs
 training_for_choices = [app_commands.Choice(name=n, value=n) for n in ("Auto", "Command", "Shadow", "Either")]
 
 
@@ -15151,7 +13826,6 @@ async def pair(inter: discord.Interaction, trainer: str, trainee: str,
 
 
 def hall_mismatch(data, a: str, b: str) -> list:
-    """['Morning: X is Thompson, Y is Dolan', ...] for sessions where both have a hall and they differ."""
     out = []
     for sess, (_, lay) in data.items():
         ma, mb = lay.by_key.get(key(a)), lay.by_key.get(key(b))
@@ -15235,12 +13909,11 @@ async def do_pair(inter, trainer: str, trainee: str, tf_choice: str, replace: bo
 
 
 async def pair_dms(trainer: str, trainee: str, to_trainer: str, to_trainee: str):
-    """Tells both people about a new / undone pair - from their side's bot. Closed DMs are skipped."""
     for name, text in ((trainer, to_trainer), (trainee, to_trainee)):
         uid = await asyncio.to_thread(linked_user, name)
         if not uid:
             continue
-        lays = {s_: l for s_, (_, l) in (await asyncio.to_thread(recent_all)).items()}   # (cached: no extra reads)
+        lays = {s_: l for s_, (_, l) in (await asyncio.to_thread(recent_all)).items()}
         side = track_of(member_of(lays, name))
         try:
             await dm_as({"Drill": "drill", "AL": "al"}.get(side, ""), uid, text)
@@ -15281,7 +13954,7 @@ async def addtrainer(inter: discord.Interaction, name: str | None = None):
                 return await inter.followup.send(
                     f"**{n}** is {certs_.label(n)}. Only C&S-certified people can be trainers right now.", ephemeral=True)
             todo = [] if tt.trainer_row(n) else [n]
-            if tt.removed_row(n):  # previously removed - take them off that list
+            if tt.removed_row(n):
                 await asyncio.to_thread(drop_removed, n)
             if todo:
                 await asyncio.to_thread(safe_write, ws, tt, [(tt.next_row, tt.c["trainer"], "", n)])
@@ -15319,13 +13992,11 @@ async def removetrainer(inter: discord.Interaction, name: str):
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-# ------------------------------------------------------------- Positions tab lists
 position_list_choices = [app_commands.Choice(name=p, value=p) for p in
                          ("Guide", *GUIDE_LISTS["Morning"], "Mini Mid", "MID", "MEGA MID", GIT)]
 
 
 async def check_position(inter, sess: str, pos: str) -> bool:
-    """(Morning 'Guide' is turned into the person's hall list before this.)"""
     if pos in POSITION_SECTIONS[sess]:
         return True
     other = next(s for s, lists in POSITION_SECTIONS.items() if pos in lists)
@@ -15343,7 +14014,7 @@ async def addposition(inter: discord.Interaction, session: app_commands.Choice[s
         m = await pick_member(inter, lay, name)
         if not m:
             return
-        if pos == "Guide" and "Guide" not in POSITION_SECTIONS[sess]:   # Morning: their own hall's Guide list
+        if pos == "Guide" and "Guide" not in POSITION_SECTIONS[sess]:
             own = f"{m['house'].strip().title()} Guide"
             if own not in POSITION_SECTIONS[sess]:
                 return await inter.followup.send(
@@ -15380,7 +14051,7 @@ async def removeposition(inter: discord.Interaction, session: app_commands.Choic
     sess = session.value
     picked = [position.value] if position else None
     if picked == ["Guide"] and "Guide" not in POSITION_SECTIONS[sess]:
-        picked = GUIDE_LISTS[sess]   # Morning: both halls' Guide lists
+        picked = GUIDE_LISTS[sess]
     elif picked and not await check_position(inter, sess, picked[0]):
         return
     async with write_lock:
@@ -15409,13 +14080,11 @@ async def removeposition(inter: discord.Interaction, session: app_commands.Choic
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-# ------------------------------------------------------------- roster members and certs
-TRAINEE_ROLES = [NEW_ROLE, "Drill Prospective"]   # what /trainee add can start someone as
-BOTH_START = "Both (AL + Drill)"   # a start choice: Drill Prospective on the roster, and on both teams (both tabs)
+TRAINEE_ROLES = [NEW_ROLE, "Drill Prospective"]
+BOTH_START = "Both (AL + Drill)"
 
 
 def start_role(choice: str) -> tuple:
-    """A 'starts as' answer -> (roster Role, on both teams?)."""
     return ("Drill Prospective", True) if choice == BOTH_START else (choice or NEW_ROLE, False)
 
 
@@ -15424,32 +14093,24 @@ def start_choices() -> list:
 
 
 def rows_text(rows: dict) -> str:
-    """{session: 0-based row} -> 'row 58' when every tab has them on the same row, else 'Morning row 58, ...'."""
     if len(set(rows.values())) == 1:
         return f"row {next(iter(rows.values())) + 1}" + ("" if len(rows) > 1 else f" ({next(iter(rows))} only)")
     return ", ".join(f"{s} row {r + 1}" for s, r in rows.items())
 
 
 def add_to_roster(data, name: str, hall: str, role: str) -> dict:
-    """A new row at the bottom of both roster tables: name, role, school house, Status Good (the checkboxes and
-    borders come with fix_roster_tab), and their row on the Communication tab. Hold write_lock.
-    Returns {session: row}."""
     rows = {}
     for sess, (ws, lay) in data.items():
         r, c = lay.next_roster_row, lay.cols
         changes = [(r, c["name"], "", name)]
         changes += [(r, c[k], "", v) for k, v in (("role", role), ("house", hall), ("status", GOOD)) if k in c]
         safe_write(ws, lay, changes)
-        fix_roster_tab(ws)   # checkboxes / borders on the new row
+        fix_roster_tab(ws)
         rows[sess] = r
     sync_communication({key(name): name})
     return rows
 
 
-# ------------------------------------------------------------- join panel: new people add themselves
-# /panels (Join panel) posts a message with a green 'Add me to the roster' button (e.g. in the roles channel). Pressing it opens
-# a form (first / last name, school house, AL or Drill Prospective). They're added to both rosters and their
-# Discord is linked to that name in the same go - the bot knows who pressed it, so it never asks for it.
 JOIN_ID = "joinroster:add"
 JOIN_TEXT = ("👋 **Hey! If you're new and you haven't been added to the roster yet, click this button!**\n"
              "A short form pops up. You're added to the roster and your Discord is linked to your name, so the "
@@ -15457,7 +14118,6 @@ JOIN_TEXT = ("👋 **Hey! If you're new and you haven't been added to the roster
 
 
 class JoinPanel(discord.ui.View):
-    """The join message's button - keeps working after a restart."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -15469,7 +14129,7 @@ class JoinPanel(discord.ui.View):
     async def press(self, inter: discord.Interaction):
         me = await prefill(linked_name, inter.user.id)
         if me:
-            try:   # still missing team info -> the form, right here (only the missing bits)
+            try:
                 side = "AL" if await asyncio.to_thread(is_al_side, me) else "Drill"
                 missing = await asyncio.to_thread(info_missing, me, side)
                 if missing:
@@ -15491,25 +14151,21 @@ class JoinPanel(discord.ui.View):
             return await inter.response.send_message(
                 f"You're already on the roster as **{me}** ✅. Nothing to do. (Wrong name? Ask a {ADMIN_ROLE}.)\n"
                 "-# Leaving SuperFlight? You can take yourself off below.", view=v, ephemeral=True)
-        al_g = al_guild_side()   # in the AL server the team is the AL team (picked already; they can still change it)
+        al_g = al_guild_side()
         await join_start(inter, "AL team" if al_g and inter.guild and inter.guild.id == al_g.id else None)
-        # (dropdowns first - which team, school house, rank, room - then one form)
 
 
-# ---- the 'Link my Discord' panel: people already on the roster connect their Discord (like /iam)
 IAM_ID = "iampanel:link"
 IAM_TEXT = ("🔗 **If you're already on the roster and haven't connected your Discord, all you have to do is click this "
             "button and fill out the form!**")
 
 
 def unlinked_names() -> list:
-    """Roster names nobody has linked a Discord account to yet, A-Z."""
     taken = {key(n) for _, i, _, n in load_links() if i}
     return sorted((n for n in roster_names(recent_all()).values() if key(n) not in taken), key=str.lower)
 
 
 class IamPanel(discord.ui.View):
-    """The 'Link my Discord' button - keeps working after a restart."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -15524,7 +14180,7 @@ class IamPanel(discord.ui.View):
                 f"You're already linked as **{me}** ✅. Nothing to do. (Wrong name? Ask a {ADMIN_ROLE}.)",
                 ephemeral=True)
         names = await prefill(unlinked_names, fallback=None)
-        if names == []:   # everyone on the roster is linked already - they're probably not on it
+        if names == []:
             return await inter.response.send_message(
                 "It looks like you aren't on the roster yet. Try the **Add me to the roster** button. If you're sure "
                 f"you're on the roster and not linked, please reach out to the current **{ADMIN_ROLE}**.",
@@ -15550,7 +14206,6 @@ async def post_iam_panel(inter: discord.Interaction, ch):
 
 
 def set_comm_phone(name: str, phone: str) -> bool:
-    """Their phone number in the Communication tab's Phone column (their row - made when they linked)."""
     ws, _ = ensure_links_tab()
     g = ws.get_all_values()
     r = next((r for r in range(1, len(g)) if cell(g, r, 0) and key(untag(cell(g, r, 0))) == key(untag(name))), None)
@@ -15561,13 +14216,11 @@ def set_comm_phone(name: str, phone: str) -> bool:
 
 
 def clean_phone(p: str | None) -> str:
-    """'2105551234' -> '(210) 555-1234'; blank or not a phone number -> ''."""
     d = re.sub(r"\D", "", p or "")
     return _fmt_phone(d) if len(d) == 10 or (len(d) == 11 and d.startswith("1")) else ""
 
 
 async def save_join_phone(name: str, phone: str, drill: bool) -> str:
-    """The join form's phone number: Communication tab (+ their Drill Reqs row for the Drill team). Returns a note."""
     if not phone:
         return ""
     try:
@@ -15585,7 +14238,6 @@ JOIN_SIDES = {"AL team": NEW_ROLE, "Drill team": "Drill Prospective", "Both (AL 
 
 
 def teams_from_roles(uid) -> list:
-    """The Drill teams someone has as Discord roles in the Drill team server (any server but the SuperFlight one)."""
     main_id = int(GUILD_ID) if GUILD_ID else 0
     out = []
     for g in every_guild():
@@ -15602,9 +14254,6 @@ def teams_from_roles(uid) -> list:
 
 
 async def join_start(inter: discord.Interaction, side: str | None = None):
-    """'Add me to the roster' (and the Drill team's Register): first the dropdowns - which team, school house, rank,
-    room - then one form with the typed answers. Everything the team needs is asked in one go (Linecker joined,
-    closed the second step and was never asked)."""
     async def go(b: discord.Interaction, v: dict):
         miss = [lab for k, lab in (("side", "which team"), ("hall", "school house"), ("rank", "rank"),
                                    ("room", "manor / floor / bay")) if not v.get(k)]
@@ -15617,13 +14266,11 @@ async def join_start(inter: discord.Interaction, side: str | None = None):
         fields = [ftext("first", "First name"), ftext("last", "Last name", help="As it should show on the roster"),
                   ftext("phone", "Phone number", placeholder="e.g. (210) 555-1234",
                         help="Goes on the Communication tab so leadership can reach you")]
-        # (a form holds 5 boxes: Drill = drill start + team(s); Both = graduation + team(s), drill start is today;
-        # AL = graduation)
         if drill and not al:
             fields.append(ftext("start", "Drill start date", default=f"{today.month}/{today.day}/{today.year}"))
         if al:
             fields.append(ftext("grad", "Projected graduation date", placeholder="e.g. 3/2/2027"))
-        if drill:   # which team(s) - ticked already from their roles in the Drill team server, just in case
+        if drill:
             have = await asyncio.to_thread(teams_from_roles, b.user.id)
             fields.append(fmulti("teams", "Which Drill team(s) are you on?", DRILL_TEAMS, default=have,
                                  help="Pick one or more"))
@@ -15644,11 +14291,9 @@ async def join_start(inter: discord.Interaction, side: str | None = None):
 
 
 async def save_join_info(inter: discord.Interaction, name: str, extra: dict, phone: str, first: str) -> list:
-    """The join form's team info, saved: rank, phone, drill start, graduation, first name - and Drill teams from their
-    roles in the Drill team server. Returns what's still missing (empty = all done)."""
-    side = "AL" if extra.get("side") == "AL team" else "Drill"   # (Both: the Drill side - teams, drill start)
+    side = "AL" if extra.get("side") == "AL team" else "Drill"
     try:
-        await drill_sync_now()   # (their row on the Drill / AL tab first)
+        await drill_sync_now()
     except Exception as e:
         print("join info sync:", repr(e))
     fields = {"Rank": extra.get("rank") or "", "Phone": _fmt_phone(phone or ""),
@@ -15656,12 +14301,12 @@ async def save_join_info(inter: discord.Interaction, name: str, extra: dict, pho
               "Projected Graduation": _fmt_date(extra.get("grad") or ""), "First Name": (first or "").strip().title()}
     fields = {k: x for k, x in fields.items() if x}
     teams = (extra.get("teams") or teams_from_roles(inter.user.id)) if side == "Drill" else []
-    if teams:   # (what they picked in the form - else their roles in the Drill team server)
+    if teams:
         fields.update({t: ("Yes" if t in teams else "") for t in DRILL_TEAMS})
     try:
         async with write_lock:
             await asyncio.to_thread(drill_set, name, fields, True)
-            if extra.get("side") != "Drill team":   # AL / both: their AL tab row too
+            if extra.get("side") != "Drill team":
                 await asyncio.to_thread(al_set_info, name, {k: x for k, x in fields.items()
                                                             if k in ("First Name", "Rank", "Phone", "Projected Graduation")})
             if fields.get("Phone"):
@@ -15676,8 +14321,6 @@ async def save_join_info(inter: discord.Interaction, name: str, extra: dict, pho
 
 async def join_add(inter: discord.Interaction, name: str, hall: str, role: str, room=None, phone: str = "",
                    first: str = "", extra: dict | None = None):
-    """Adds them to both rosters and links their Discord to it (and their room / phone number, if given). The
-    interaction is already answered."""
     async with write_lock:
         data = await asyncio.to_thread(load_all)
         existing = roster_names(data)
@@ -15690,7 +14333,7 @@ async def join_add(inter: discord.Interaction, name: str, hall: str, role: str, 
         if on_both:
             await asyncio.to_thread(lambda: save_both_teams(both_teams() | {key(untag(name))}))
         if room:
-            _all_cache["t"] = 0   # (so set_room sees them on the roster)
+            _all_cache["t"] = 0
             await asyncio.to_thread(set_room, name, *room)
     _cache["t"] = 0
     rt = f", room {room[0]} · Floor {room[1]} · Bay {room[2]}" if room else ""
@@ -15699,10 +14342,10 @@ async def join_add(inter: discord.Interaction, name: str, hall: str, role: str, 
                               "linked to it. The bot's commands work for you now.", ephemeral=True)
     await log_change(f"🆕 **{name}** added themselves to the roster ({role}, {hall}{rt}): {rows_text(rows)}, and "
                      f"linked their Discord ({inter.user.name}). Join button")
-    client.loop.create_task(drill_sync_now())   # (their Drill Reqs row - Drill or AL Team Roster - right away)
+    client.loop.create_task(drill_sync_now())
     first = (first or "").strip().title()
     drill = (role or "").lower().startswith("drill")
-    try:   # their row on their team's tab now - with their first name (Paulo's wasn't kept)
+    try:
         async with write_lock:
             if drill:
                 await asyncio.to_thread(drill_set, name, {"Status": "Active", **({"First Name": first} if first else {})}, True)
@@ -15712,8 +14355,6 @@ async def join_add(inter: discord.Interaction, name: str, hall: str, role: str, 
                     await asyncio.to_thread(al_set_info, name, {"First Name": first})
     except Exception as e:
         print("team row for a new member:", repr(e))
-    # the team info (Drill: phone, rank, drill start, teams - AL: rank...) - from the join form; anything still
-    # missing (a Drill team with no team role yet...) is asked right here, and again before anything Drill / AL
     missing = await save_join_info(inter, name, extra, phone, first) if extra else ["all of it"]
     if missing:
         await asyncio.to_thread(info_pending_add, inter.user.id, name, "Drill" if drill else "AL")
@@ -15724,7 +14365,6 @@ async def join_add(inter: discord.Interaction, name: str, hall: str, role: str, 
 
 async def join_submit(inter: discord.Interaction, first: str, last: str, hall: str, role: str, room_choice=None,
                       phone_typed: str | None = None, extra: dict | None = None):
-    """The join form, sent: add them - or, if that last name is already on the roster, ask if it's them."""
     await inter.response.defer(ephemeral=True)
     phone = clean_phone(phone_typed)
     if (phone_typed or "").strip() and not phone:
@@ -15761,10 +14401,10 @@ async def join_submit(inter: discord.Interaction, first: str, last: str, hall: s
         await log_change(f"🔗 {i.user.name} linked themselves as **{hit}** (join button, already on the roster)")
         m_ = next((x for _, l in (await asyncio.to_thread(load_all)).values() for x in l.roster
                    if key(x["name"]) == key(hit)), None)
-        if extra:   # (the join form's team info)
+        if extra:
             if await save_join_info(i, hit, extra, phone, first):
                 await offer_drill_info(i, hit)
-        elif track_of(m_) == "Drill":   # (their drill info - phone, rank, dates)
+        elif track_of(m_) == "Drill":
             await offer_drill_info(i, hit)
 
     async def on_no(i: discord.Interaction):
@@ -15793,29 +14433,14 @@ async def post_join_panel(inter: discord.Interaction, ch):
     await log_change(f"➕ 'Add me to the roster' button posted in {ch.mention}, by {inter.user.display_name}")
 
 
-# ------------------------------------------------------------- Drill team: the 'Drill Reqs' tab + /drillteam
-# Everything the old Drill Team Roster sheet (and the Black Rope Guard Bot) kept, on the SuperFlight sheet, in sections:
-#   A-B   OFFICERS: one row per officer position and who holds it - the ONE place officer positions are kept
-#         (Position = Officer for anyone listed; their roster Role follows - DRILL_ROLE_FOR)
-#   D-O   DRILL TEAM ROSTER (name, rank, status, position, teams, dates, phone, Discord @username), and under it
-#         the AL TEAM ROSTER (same columns; AL officers, then ropes, then everyone else - the roster's order)
-#   Q-AB  PROSPECT REQUIREMENTS: Name + the 9 requirements + Completed / Remaining - Drill people only, on the same
-#         row as their Drill Team Roster row
-#   AD-AI REQUIREMENT LOG (newest first)
-# Filled once from the old sheet. Then the bot keeps it current: everyone on the roster has a row in their side's
-# section (name spelled like the roster), Position follows their rope / the Officers table, Shadow / Command are ticked
-# when they get that cert, totals counted, Discord = their @username from the Communication tab. Editable by hand
-# like any tab (and with /drillteam); phone numbers are also copied to the Communication tab.
-DRILL_TAB = "Drill"   # (was 'Drill Reqs' - renamed 11/27; the live bot renames the old tab, see _find_tab)
-NEW_OFFICER = "New Officer????"   # (what the Role Key called it before it had a name)
+DRILL_TAB = "Drill"
+NEW_OFFICER = "New Officer????"
 DRO = "Drill Recruitment Officer"
-DRILL_ALIASES = {"cartermathews": "cdub",   # the old Drill sheet's name -> the roster's (C-Dub is Carter-Mathews)
+DRILL_ALIASES = {"cartermathews": "cdub",
                  "nievzytek": "nieuzytek", "velascolandaverde": "velasco", "vincent": "vincentjr"}
 
 
 def _same_person(a: str, b: str) -> bool:
-    """Two name keys that are surely one person spelled two ways: one is the other plus more ('vincent' /
-    'vincentjr', 'velasco' / 'velascolandaverde'), or one or two letters off ('nievzytek' / 'nieuzytek')."""
     import difflib
     if len(a) < 4 or len(b) < 4 or a[0] != b[0] or a == b:
         return False
@@ -15828,8 +14453,6 @@ TEAM_ARCHIVE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "te
 
 
 def team_archive() -> dict:
-    """{'drill': {key: row}, 'al': {key: row}} - rows of people who left the SuperFlight roster (kept, so they come
-    back as they were if they're added again)."""
     try:
         with open(TEAM_ARCHIVE_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -15844,53 +14467,50 @@ def save_team_archive(d: dict):
 
 
 def _merge_drill_rows(a: dict, b: dict):
-    """Row a's info into row b (b keeps its name): blanks filled from a, a's 'Yes' ticks kept."""
     for h in DR_MAIN:
         if not b.get(h) and a.get(h):
             b[h] = a[h]
         elif h in DR_REQS + DRILL_TEAMS and a.get(h, "").lower() == "yes":
             b[h] = "Yes"
-BR_ADMIN = "SuperFlight Admin"   # tag [SFA] (back from "Black Rope Admin" [BRA])
+BR_ADMIN = "SuperFlight Admin"
 OLD_OFFICER_NAMES = {"Membership Commander": DRO, NEW_OFFICER: DRO, "Superflight Admin": BR_ADMIN,
-                     "Black Rope Admin": BR_ADMIN}   # what they were called
+                     "Black Rope Admin": BR_ADMIN}
 DRILL_OFFICER_POSITIONS = ["Drill Master", "Vice Drill Master", BR_ADMIN, "Main Guide", "Freestyle Commander",
                            "Regulation Commander", "Black Rope Guard", DRO]
-DRO_C = 0                                           # A: Officers (Officer Position | Name)
+DRO_C = 0
 DRO_HEADERS = ["Officer Position", "Name"]
-DR_C = DRO_C + len(DRO_HEADERS) + 1                 # D: the people tables (C = spacer)
+DR_C = DRO_C + len(DRO_HEADERS) + 1
 DR_HEADERS = ["Name", "First Name", "Rank", "Status", "Position", "Regulation", "Freestyle", "Guidon",
-              "Projected Graduation", "Drill Start", "Phone", "Discord"]   # Discord = @username (Communication tab)
-DR_60S = ["Guide 60s", "Regulation 60s (Open Ranks)", "Freestyle 60s"]   # ('60s' split in three)
+              "Projected Graduation", "Drill Start", "Phone", "Discord"]
+DR_60S = ["Guide 60s", "Regulation 60s (Open Ranks)", "Freestyle 60s"]
 DR_REQS = ["Creed", "Jodie", "Shadow", "Command"] + DR_60S + ["Transitory", "Reveille", "Retreat", "Interview"]
 DR_REQS_OLD = ["Creed", "Jodie", "Shadow", "Command", "60s", "Transitory", "Reveille", "Retreat", "Interview"]
 DR_TOTALS = ["Completed", "Remaining"]
-DR_MAIN = DR_HEADERS + DR_REQS + DR_TOTALS          # (every field a person has)
-DR_END = DR_C + len(DR_HEADERS)                     # P (spacer)
-REQ_C = DR_END + 1                                  # Q: Prospect Requirements (Name + requirements + totals)
+DR_MAIN = DR_HEADERS + DR_REQS + DR_TOTALS
+DR_END = DR_C + len(DR_HEADERS)
+REQ_C = DR_END + 1
 REQ_HEADERS = ["Name"] + DR_REQS + DR_TOTALS
-REQ_END = REQ_C + len(REQ_HEADERS)                  # AC (spacer)
-DRL_C = REQ_END + 1                                 # AD: Requirement Log
+REQ_END = REQ_C + len(REQ_HEADERS)
+DRL_C = REQ_END + 1
 DRL_HEADERS = ["Date", "Name", "Requirement", "Passed by (Drill officer)", "Logged by", "Logged at"]
 DR_COLS = DRL_C + len(DRL_HEADERS)
-DR_TOP = 2                                          # row 3: first row (row 1 = section titles, row 2 = headers)
-AL_TITLE = "AL TEAM ROSTER"                         # the AL section's title row (in column D, under the Drill people)
+DR_TOP = 2
+AL_TITLE = "AL TEAM ROSTER"
 DRILL_RANKS = ["AB", "Amn", "A1C", "SrA"]
 DRILL_TEAMS = ["Regulation", "Freestyle", "Guidon"]
 DRILL_POSITIONS = ["Prospect", "Black Rope", "Officer", "Red Rope", "Yellow Rope", "Green Rope"]
 DRILL_OFFICER_ROLE = "Drill Team Officer"
-DRILL_SECTIONS = "OFFICERS"                         # A1 says this
-OLD_DRILL_SHEET = os.getenv("OLD_DRILL_SHEET", "").strip()   # the old Drill Team Roster (read once, to copy) - in .env
+DRILL_SECTIONS = "OFFICERS"
+OLD_DRILL_SHEET = os.getenv("OLD_DRILL_SHEET", "").strip()
 _drill_lock = threading.Lock()
 _drill_lock_ok = {}
-_al_rank = {}   # name key -> roster order rank (AL section order), kept by sync_drill
+_al_rank = {}
 
 
 DRILL_REQ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drill_reqs.json")
 
 
 def _drill_layout(reqs: list):
-    """The requirement list -> every column position that depends on it (the Prospect Requirements table's width,
-    where the Requirement Log starts...)."""
     global DR_MAIN, REQ_HEADERS, REQ_END, DRL_C, DR_COLS
     DR_REQS[:] = list(reqs)
     DR_MAIN = DR_HEADERS + DR_REQS + DR_TOTALS
@@ -15900,7 +14520,7 @@ def _drill_layout(reqs: list):
     DR_COLS = DRL_C + len(DRL_HEADERS)
 
 
-try:   # the list as officers left it (added / removed requirements)
+try:
     with open(DRILL_REQ_FILE, encoding="utf-8") as _fh:
         _drill_layout(json.load(_fh))
 except FileNotFoundError:
@@ -15910,8 +14530,6 @@ except Exception as e:
 
 
 def drill_req_add(name: str) -> str:
-    """A new Drill requirement: a real column put in just before 'Completed' in the Prospect Requirements table (the
-    Requirement Log to the right moves over with everything in it), named, with the 'Yes' dropdown and green."""
     name = re.sub(r"\s+", " ", name or "").strip().replace(",", " -")
     if not name:
         raise RuntimeError("Type the requirement's name.")
@@ -15920,7 +14538,7 @@ def drill_req_add(name: str) -> str:
     ws = drill_tab()
     with _drill_lock:
         g = ws.get_all_values()
-        c = REQ_C + 1 + len(DR_REQS)   # (where 'Completed' is now)
+        c = REQ_C + 1 + len(DR_REQS)
         if cell(g, 1, c) != DR_TOTALS[0]:
             raise RuntimeError(f"The {DRILL_TAB} tab isn't laid out the way the bot expects (no '{DR_TOTALS[0]}' after "
                                "the requirements) - nothing was changed.")
@@ -15951,7 +14569,6 @@ def drill_req_add(name: str) -> str:
 
 
 def drill_req_remove(name: str) -> str:
-    """A Drill requirement taken off: its column is deleted (the Requirement Log moves back; its log rows stay)."""
     if name not in DR_REQS:
         raise RuntimeError(f"**{name}** isn't one of the Drill requirements.")
     if len(DR_REQS) <= 1:
@@ -15975,7 +14592,6 @@ def drill_req_remove(name: str) -> str:
 
 
 def col_of(h: str) -> int:
-    """The tab column of a person's field."""
     return DR_C + DR_HEADERS.index(h) if h in DR_HEADERS else REQ_C + REQ_HEADERS.index(h)
 
 
@@ -15989,10 +14605,6 @@ _split60_note: list = []
 
 
 def _split_60s(ws) -> None:
-    """Once: the Prospect Requirements' '60s' column becomes three (Guide / Regulation (Open Ranks) / Freestyle 60s).
-    Two whole columns are put in right after it - so the Requirement Log to the right moves over with everything in
-    it, and the table's look / dropdowns / banding stretch into them - then the three are named. The old '60s' ticks
-    can't say which of the three they were: the columns start blank and the log channel lists who had it."""
     c60 = REQ_C + 1 + DR_REQS_OLD.index("60s")
     g = ws.get_all_values()
     if cell(g, 1, c60) != "60s":
@@ -16006,7 +14618,7 @@ def _split_60s(ws) -> None:
                                          "startColumnIndex": c60, "endColumnIndex": c60 + 3},
                                "rule": {"condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": "Yes"}]},
                                         "strict": False, "showCustomUi": True}}},
-        {"addConditionalFormatRule": {"index": 0, "rule": {   # ('Yes' green, like the other requirements)
+        {"addConditionalFormatRule": {"index": 0, "rule": {
             "ranges": [{"sheetId": sid, "startRowIndex": DR_TOP, "endRowIndex": max(ws.row_count, 300),
                         "startColumnIndex": c60, "endColumnIndex": c60 + 3}],
             "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": "Yes"}]},
@@ -16023,12 +14635,10 @@ def _split_60s(ws) -> None:
 
 
 def drill_tab():
-    """The Drill Reqs tab - made (styled, filled from the old Drill Team sheet) the first time; a tab in an older
-    layout is rebuilt in this one, keeping everything on it."""
     ws = _tabs.get(DRILL_TAB) or _find_tab(DRILL_TAB)
     if ws and (_drill_lock_ok.get(ws.id) or _drill_layout_ok(ws)):
         if not _drill_lock_ok.get(ws.id):
-            _split_60s(ws)   # (once - the '60s' column split in three)
+            _split_60s(ws)
         _drill_lock_ok[ws.id] = True
         _tabs[DRILL_TAB] = ws
         return ws
@@ -16040,7 +14650,7 @@ def drill_tab():
                 _tabs[DRILL_TAB] = ws
                 _drill_lock_ok[ws.id] = True
                 return ws
-            keep = _read_any_layout(ws)   # (rebuilt below with this)
+            keep = _read_any_layout(ws)
             book.del_worksheet(ws)
             _tabs.pop(DRILL_TAB, None)
         ws = book.add_worksheet(title=DRILL_TAB, rows=300, cols=DR_COLS)
@@ -16067,8 +14677,6 @@ def drill_tab():
 
 
 def _read_any_layout(ws):
-    """(rows, officers, log) from an older layout, by its header names (row 2): the people table starts at the first
-    'Name' after the Officers, its fields wherever their headers are; the log at 'Passed by (Drill officer)'."""
     g = ws.get_all_values()
     head = g[1] if len(g) > 1 else []
     officers = drill_officers_map(g)
@@ -16101,7 +14709,6 @@ def _read_any_layout(ws):
 
 
 def _drill_fill(ws, rows, officers: dict, log: list):
-    """Writes a freshly made tab: officers, people (sorted), log."""
     for d in rows:
         d.pop("Officer Position", None)
         d.setdefault("_sec", "Drill")
@@ -16192,7 +14799,6 @@ def style_drill_tab(ws):
              {"backgroundColorStyle": {"rgbColor": _rgb("B7E1CD")}, "textFormat": {"bold": True}}),
         rule([rng(DR_C, DR_END)], f'=${stat}3="Inactive"',
              {"textFormat": {"foregroundColorStyle": {"rgbColor": _rgb("9AA0A6")}, "italic": True}}),
-        # the AL section's own title and header rows (wherever they are - they move as the Drill list grows)
         rule([rng(DR_C, DR_END)], f'=${D}3="Name"',
              {"backgroundColorStyle": {"rgbColor": _rgb("3D85C6")},
               "textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": _rgb("FFFFFF")}}}),
@@ -16200,7 +14806,7 @@ def style_drill_tab(ws):
              {"backgroundColorStyle": {"rgbColor": _rgb("0B5394")},
               "textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": _rgb("FFFFFF")}}}),
     ]
-    book.batch_update({"requests": reqs})   # (not protected - anyone who can edit the sheet can edit it)
+    book.batch_update({"requests": reqs})
 
 
 def _drill_blank(name: str, sec: str = "Drill") -> dict:
@@ -16210,19 +14816,16 @@ def _drill_blank(name: str, sec: str = "Drill") -> dict:
 
 
 def drill_officers_map(grid) -> dict:
-    """{officer position: name} from the Officers table (blank = nobody)."""
     out = {}
     for r in range(DR_TOP, len(grid)):
         p = cell(grid, r, DRO_C).strip()
         if p:
-            p = OLD_OFFICER_NAMES.get(p, p)   # (a renamed position: its new name)
+            p = OLD_OFFICER_NAMES.get(p, p)
             out[p] = cell(grid, r, DRO_C + 1).strip() or out.get(p, "")
     return out
 
 
 def drill_read(ws=None):
-    """(people [{field: value, 'Officer Position': from the Officers table, '_sec': 'Drill' / 'AL', '_r': row}], grid,
-    officers). Drill people's requirements are on their own row in the Prospect Requirements table."""
     ws = ws or drill_tab()
     g = MIRROR.grid(DRILL_TAB) or ws.get_all_values()
     officers = drill_officers_map(g)
@@ -16241,9 +14844,9 @@ def drill_read(ws=None):
         d["Officer Position"] = pos_of.get(key(untag(d["Name"])), "")
         d["_sec"], d["_r"] = sec, r
         if sec == "AL" and al_migrated():
-            continue   # (a leftover AL row - the AL people are on AL Reqs now)
+            continue
         rows.append(d)
-    if al_migrated():   # the AL people: from the AL Reqs tab (same fields, so everything that used them still works)
+    if al_migrated():
         try:
             ag = al_grid()
             heads = []
@@ -16271,14 +14874,12 @@ def drill_read(ws=None):
 
 
 def dr_needed(d: dict) -> list:
-    """The Drill requirements this person still counts: with Regulation or Freestyle 60s done, no other 60s is
-    needed (a Guide 60s tick still counts for guiding)."""
     done60 = any(str(d.get(q) or "").strip().lower() == "yes" for q in DR_60S[1:])
     return [q for q in DR_REQS if not (done60 and q in DR_60S and str(d.get(q) or "").strip().lower() != "yes")]
 
 
 def drill_totals(d: dict):
-    if d.get("_sec", "Drill") != "Drill":   # (requirements are the Drill team's)
+    if d.get("_sec", "Drill") != "Drill":
         d["Completed"] = d["Remaining"] = ""
         return
     done = sum(1 for q in DR_REQS if d.get(q, "").strip().lower() == "yes")
@@ -16293,19 +14894,16 @@ def _drill_order(d):
 
 
 def _al_order(d):
-    """AL officers, then ropes (Red, Yellow, Green), then everyone else - the roster's own order."""
     fall = {"Officer": 0, "Red Rope": 10, "Yellow Rope": 11, "Green Rope": 12}.get(d.get("Position"), 50)
     return (d.get("Status") == "Inactive", _al_rank.get(key(untag(d["Name"])), fall), d["Name"].lower())
 
 
 def drill_write(ws, rows: list, grid) -> bool:
-    """Rewrites the people tables (Drill, then the AL section under it) and the Prospect Requirements (Drill people,
-    each on their own row) if anything changed."""
     drill = sorted([d for d in rows if d.get("_sec", "Drill") == "Drill"], key=_drill_order)
     al = sorted([d for d in rows if d.get("_sec") == "AL"], key=_al_order)
     left = [[d.get(h, "") for h in DR_HEADERS] for d in drill]
     right = [[untag(d["Name"])] + [d.get(h, "") for h in DR_REQS + DR_TOTALS] for d in drill]
-    if al and not al_migrated():   # (after the move, the AL Team Roster is on AL Reqs - not here)   # (AL people aren't on Drill teams and don't have a drill start: those cells say '—')
+    if al and not al_migrated():
         no = set(DRILL_TEAMS) | {"Drill Start"}
         left += [[""] * len(DR_HEADERS), [AL_TITLE] + [""] * (len(DR_HEADERS) - 1),
                  [("—" if h in no else h) for h in DR_HEADERS]]
@@ -16326,8 +14924,6 @@ def drill_write(ws, rows: list, grid) -> bool:
 
 
 def drill_write_officers(ws, officers: dict, grid) -> bool:
-    """The Officers table: every position (in order, then any other position typed there with a name) and who
-    holds it."""
     order = DRILL_OFFICER_POSITIONS + [p for p in officers if p not in DRILL_OFFICER_POSITIONS and officers.get(p)]
     want = [[p, untag(officers.get(p, "") or "")] for p in order]
     cur = [[cell(grid, r, DRO_C), cell(grid, r, DRO_C + 1)] for r in range(DR_TOP, len(grid))]
@@ -16347,7 +14943,6 @@ def _fmt_phone(p: str) -> str:
 
 
 def _fmt_date(s: str) -> str:
-    """'03022027' / '3/2/27' / '03/02/2027' -> '3/2/2027' (anything else is kept as typed)."""
     t = (s or "").strip()
     m = re.fullmatch(r"(\d{2})(\d{2})(\d{4})", t)
     if m:
@@ -16360,8 +14955,6 @@ def _fmt_date(s: str) -> str:
 
 
 def import_old_drill() -> tuple:
-    """(rows, officers, log) from the old Drill Team Roster: roster + Prospects Requirements (matched by Discord ID or
-    last name - that tab has first / last swapped) and its Requirement Log (logged by: Roster Bot)."""
     old = gc.open_by_key(OLD_DRILL_SHEET)
     people = roster_people(recent_all())
     sf = {key(untag(m["name"])): m["name"] for m in people.values()}
@@ -16434,9 +15027,6 @@ DRILL_POS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drill
 
 
 def black_rope_on_roster(name: str, give: bool) -> list:
-    """The Black Rope on the SuperFlight roster, given or taken - exactly like /addrope / /removerope (Role 'Black Rope'
-    unless they hold a leadership Role, [BR] tag; taken away = the Role they had before the rope). Hold write_lock.
-    Returns lines for the log."""
     data = load_all()
     lines, plan = [], []
     if give:
@@ -16467,19 +15057,12 @@ def black_rope_on_roster(name: str, give: bool) -> list:
 
 
 def sync_drill() -> list:
-    """The tab follows the roster: every Drill-side person has a row (added Active / Prospect), names are spelled like
-    the roster (in the Officers table too), Position follows their rope (listed in the Officers table = Officer),
-    Shadow / Command are ticked when they have that cert, totals counted. Someone NOT on the SuperFlight roster is taken
-    off (their row is archived and comes back if they're added to the roster again).
-    Returns notes for the log."""
     ws = drill_tab()
     rows, grid, officers = drill_read(ws)
     data = recent_all()
     people = roster_people(data)
     certs_ = Certs([l for _, l in data.values()])
     notes = []
-    # the same person under another name (the old Drill sheet's name -> the roster's): one row, the roster's name;
-    # anything only the old row had (phone, rank, dates, teams, requirements) is kept
     for old_k, new_k in DRILL_ALIASES.items():
         a = next((d for d in rows if key(untag(d["Name"])) == old_k), None)
         b = next((d for d in rows if key(untag(d["Name"])) == new_k), None)
@@ -16499,8 +15082,6 @@ def sync_drill() -> list:
             if n and key(untag(n)) == old_k:
                 m = next((x for x in people.values() if key(untag(x["name"])) == new_k), None)
                 officers[p] = untag(m["name"]) if m else n
-    # any other row for someone the roster spells differently (not on the roster, but surely the same person as a row
-    # that is): merged into that row - so one person never has two rows
     on_roster = {key(untag(m["name"])) for m in people.values()}
     for a in [d for d in rows if d.get("_sec", "Drill") == "Drill" and key(untag(d["Name"])) not in on_roster]:
         ka = key(untag(a["Name"]))
@@ -16512,7 +15093,7 @@ def sync_drill() -> list:
             notes.append(f"🔗 {DRILL_TAB}: **{a['Name']}** and **{same[0]['Name']}** are the same person, merged into "
                          "one row (the roster's spelling)")
     arch = team_archive()
-    if len(on_roster) >= 10:   # (the roster read properly - otherwise nobody is taken off)
+    if len(on_roster) >= 10:
         gone = [d for d in rows if d.get("_sec", "Drill") == "Drill" and key(untag(d["Name"])) not in on_roster]
         for d in gone:
             arch["drill"][key(untag(d["Name"]))] = {h: d.get(h, "") for h in DR_MAIN}
@@ -16524,9 +15105,9 @@ def sync_drill() -> list:
                          "added to the roster again)")
     by = {key(untag(d["Name"])): d for d in rows}
     both = both_teams()
-    for m in people.values():   # everyone on the roster has a row - Drill side in the Drill section, AL side in AL
+    for m in people.values():
         k = key(untag(m["name"]))
-        side = "Drill" if k in both else track_of(m)   # (on both teams: the Drill Team Roster)
+        side = "Drill" if k in both else track_of(m)
         if side not in ("Drill", "AL"):
             continue
         if k not in by:
@@ -16539,16 +15120,16 @@ def sync_drill() -> list:
                 continue
             d = _drill_blank(m["name"], side)
             back = arch["drill"].pop(k, None) if side == "Drill" else None
-            if back:   # (back on the roster: their old row, as it was)
+            if back:
                 d.update({h: v for h, v in back.items() if h in DR_MAIN and h != "Name" and v})
                 save_team_archive(arch)
                 notes.append(f"↩️ **{m['name']}** is back on the roster, their old {DRILL_TAB} row is back too")
             d["Officer Position"] = ""
             rows.append(d)
             by[k] = d
-            if not (side == "AL" and al_migrated()):   # (an AL person's row is on AL Reqs - not added here)
+            if not (side == "AL" and al_migrated()):
                 notes.append(f"➕ **{m['name']}** added to {DRILL_TAB}" + (" (AL Team Roster)" if side == "AL" else ""))
-        elif side == "Drill" and by[k].get("_sec") == "AL":   # (switched to the Drill side: moves up)
+        elif side == "Drill" and by[k].get("_sec") == "AL":
             by[k]["_sec"] = "Drill"
             notes.append(f"↗️ **{m['name']}** moved from the AL to the Drill Team Roster on {DRILL_TAB}")
     pk = {key(untag(m["name"])): m for m in people.values()}
@@ -16558,28 +15139,26 @@ def sync_drill() -> list:
         k = key(untag(d["Name"]))
         if d.get("_sec", "Drill") != "Drill" or k in both or track_of(pk.get(k)) != "AL":
             continue
-        if k in single:   # (an officer set them to the AL team only: off the Drill Team Roster)
+        if k in single:
             d["_sec"] = "AL"
             notes.append(f"↘️ **{d['Name']}** taken off the Drill Team Roster on {DRILL_TAB} (set to the AL team only)")
             continue
         drill_info = any(str(d.get(t) or "").lower() == "yes" for t in DRILL_TEAMS) or d.get("Drill Start") \
             or any(str(d.get(q) or "").lower() == "yes" for q in DR_REQS if q not in ("Shadow", "Command"))
-        if drill_info:   # (they drill too - on both teams, both rows kept)
+        if drill_info:
             added_both.append(k)
             notes.append(f"🤝 **{d['Name']}** is AL on the roster but on the Drill team too, kept on both teams")
-        else:            # (an old leftover row - their row is on AL Reqs)
+        else:
             d["_sec"] = "AL"
             notes.append(f"↘️ **{d['Name']}** taken off the Drill Team Roster on {DRILL_TAB} (AL, their row is on {AL_TAB})")
     if added_both:
         save_both_teams(both | set(added_both))
     users = {key(untag(n)): u for _, _i, u, n in load_links() if u}
-    # Black Rope, both ways: Position changed by hand on this tab since the last sync (Prospect -> Black Rope, or Black
-    # Rope -> Prospect) puts / takes the rope on the SuperFlight roster; otherwise Position follows the roster below
     try:
         with open(DRILL_POS_FILE, encoding="utf-8") as f:
             last_pos = json.load(f)
     except Exception:
-        last_pos = None   # (first run: just remember where everyone is)
+        last_pos = None
     roped = False
     for d in rows:
         k = key(untag(d["Name"]))
@@ -16600,7 +15179,7 @@ def sync_drill() -> list:
                 notes.append(f"✂️ **{untag(m['name'])}** set back to Prospect on {DRILL_TAB} → Black Rope taken off "
                              "the SuperFlight roster too\n" + "\n".join(lines))
                 roped = True
-    if roped:   # (names / Roles changed - read the roster again)
+    if roped:
         data = load_all()
         people = roster_people(data)
         certs_ = Certs([l for _, l in data.values()])
@@ -16611,8 +15190,8 @@ def sync_drill() -> list:
             u = users.get(key(untag(m["name"])))
             d["Discord"] = f"@{u}" if u else ""
         elif d.get("Discord", "").isdigit():
-            d["Discord"] = ""   # (an old Discord ID - not shown any more)
-        if m and d.get("_sec") == "AL":   # AL: officer, the rope color, or Prospect - in the roster's order
+            d["Discord"] = ""
+        if m and d.get("_sec") == "AL":
             d["Name"] = m["name"]
             rope = rope_of(m["role"], m["name"])
             d["Position"] = "Officer" if (m["role"] or "") in AL_OFFICER_ROLES else \
@@ -16638,10 +15217,9 @@ def sync_drill() -> list:
             d["Position"] = "Officer"
         drill_totals(d)
     drill_write(ws, rows, grid)
-    with _save_open(DRILL_POS_FILE, "w", encoding="utf-8") as f:   # (what Position says now - see the Black Rope sync above)
+    with _save_open(DRILL_POS_FILE, "w", encoding="utf-8") as f:
         json.dump({key(untag(d["Name"])): d.get("Position", "") for d in rows}, f)
-    # the Officers table: every position listed, names spelled like the roster (no rope tag)
-    if len(pk) >= 10:   # a holder taken off the roster loses the position (only when the roster read properly)
+    if len(pk) >= 10:
         for p, n in officers.items():
             if n and key(untag(n)) not in pk:
                 officers[p] = ""
@@ -16649,26 +15227,24 @@ def sync_drill() -> list:
     fixed = {p: (untag(pk[key(untag(n))]["name"]) if n and key(untag(n)) in pk else n) for p, n in officers.items()}
     drill_write_officers(ws, fixed, grid)
     try:
-        sync_comm_phones(rows)   # (phone numbers on the Communication tab too)
+        sync_comm_phones(rows)
     except Exception as e:
         print("Communication phones:", repr(e))
     try:
-        notes += sync_drill_roles(drill_read(ws)[0])   # (officer positions -> roster Roles)
+        notes += sync_drill_roles(drill_read(ws)[0])
     except Exception as e:
         notes.append(f"⚠️ Couldn't update roster Roles from the Drill officer positions: {e}")
     return notes
 
 
-COMM_PHONE_C = 2   # the Communication tab's Phone column (C, right next to the Discord usernames)
+COMM_PHONE_C = 2
 
 
 def sync_comm_phones(rows: list) -> int:
-    """The Communication tab's Phone column (G) gets everyone's phone number from the Drill Reqs tab. A number typed
-    on the Communication tab for someone without one on Drill Reqs is left alone. Returns how many cells changed."""
     ws, _ = ensure_links_tab()
     g = ws.get_all_values()
     reqs = []
-    if cell(g, 0, COMM_PHONE_C) != "Phone":   # the header + its look, once
+    if cell(g, 0, COMM_PHONE_C) != "Phone":
         sid = ws.id
         ws.update(values=[["Phone"]], range_name=a1(0, COMM_PHONE_C), value_input_option="RAW")
         reqs += [{"repeatCell": {"range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": 1,
@@ -16700,26 +15276,18 @@ def sync_comm_phones(rows: list) -> int:
     return len(data)
 
 
-# Drill officer position -> the SuperFlight roster Role that goes with it. Someone with the position gets the Role on
-# Morning and Afternoon (their old Role is remembered); losing the position puts the old Role back (Black Rope for a
-# [BR]). Roles missing from the Role Key are added there first. Superflight Admin is never taken away by this - it's
-# a SuperFlight-wide role, not only a Drill one.
 DRILL_ROLE_FOR = {"Drill Master": "Drill Master", "Vice Drill Master": "Drill Vice Comm.", "Main Guide": "Main Guide",
                   "Freestyle Commander": "Freestyle Commander", "Regulation Commander": "Regulation Commander",
                   "Black Rope Guard": "Black Rope Guard", DRO: DRO,
                   BR_ADMIN: BR_ADMIN}
-# every officer Role's name tag (Role Key column D gets these where it's blank; officers' roster names carry them)
 OFFICER_TAGS = {"Drill Master": "[DM]", "Drill Vice Comm.": "[DVC]", BR_ADMIN: "[SFA]", "Main Guide": "[MG]",
                 "Freestyle Commander": "[FC]", "Regulation Commander": "[RC]", "Black Rope Guard": "[BRG]",
                 DRO: "[DRO]", "Drill Commander": "[DC]", "AL Commander": "[ALC]", "AL Vice Commander": "[ALVC]"}
-DRILL_ROLE_KEEP = {BR_ADMIN}   # given with the position, never taken away by it (it runs SuperFlight)
+DRILL_ROLE_KEEP = {BR_ADMIN}
 DRILL_ROLES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drill_roles.json")
 
 
 def officer_key_update(ws) -> list:
-    """Role Key: 'New Officer????' is now Drill Recruitment Officer (renamed in place - its row, color, roster
-    Roles), every officer Role's blank Name Tag filled in (OFFICER_TAGS - a tag typed there is never overwritten),
-    and those tags added to the tags table. Does nothing once done. Returns notes."""
     rk = read_role_key()
     if not rk:
         return []
@@ -16751,21 +15319,20 @@ def officer_key_update(ws) -> list:
         return []
     ws.batch_update(data, value_input_option="RAW")
     _role_key["t"] = 0
-    if renamed:   # anyone whose roster Role was the placeholder gets the real name (today's and the next-day tabs)
+    if renamed:
         for sess, (wsr, lay) in all_roster_tabs().items():
             ch = [(m["row"], lay.cols["role"], m["role"], DRO) for m in lay.roster
                   if (m["role"] or "").strip().lower() == NEW_OFFICER.lower()]
             if ch:
                 safe_write(wsr, lay, ch)
     try:
-        notes += [n for n in sync_roles() if n]   # (dropdowns + colors everywhere)
+        notes += [n for n in sync_roles() if n]
     except Exception as e:
         notes.append(f"⚠️ pushing the Role Key out failed: {e}")
     return notes
 
 
 def all_roster_tabs() -> dict:
-    """{label: (ws, layout)} - today's Morning / Afternoon and the next-day tabs, if there are any."""
     out = {s: v for s, v in load_all().items()}
     try:
         for s, v in (next_tabs() or {}).items():
@@ -16776,15 +15343,12 @@ def all_roster_tabs() -> dict:
 
 
 def officer_name(name: str, role: str, tags: dict, extra: tuple = ()) -> str:
-    """The roster name an officer should have: base name + their Role's tag (replaces a rope / cert / other officer
-    tag), then `extra` - the tag of an AL position they also hold (Drill Master + AL Vice = '[DM] [ALVC]').
-    Not an officer (any more): an officer tag comes off, and a rope Role's tag goes back on."""
     off_tags = {t.strip("[]").upper() for t in list(tags.values()) + list(OFFICER_TAGS.values()) if t}
     have = [t.strip() for t in re.findall(r"\[([^\]]*)\]", name)]
     base = re.sub(r"\s*\[[^\]]*\]", "", name).strip()
     want = tags.get((role or "").strip().lower())
     if want:
-        drop = off_tags | ROPE_TAGS | (set() if role_has_no_certs(role) else CERT_TAGS)   # (SFA keeps its cert tag)
+        drop = off_tags | ROPE_TAGS | (set() if role_has_no_certs(role) else CERT_TAGS)
         keep = [t for t in have if t.upper() not in drop]
         more = [t for t in dict.fromkeys(extra) if t and t.upper() != want.upper()]
         return " ".join([base, want] + more + [f"[{t}]" for t in keep])
@@ -16796,17 +15360,14 @@ def officer_name(name: str, role: str, tags: dict, extra: tuple = ()) -> str:
 
 
 def sync_officer_tags() -> list:
-    """Officers' roster names carry their Role's Name Tag (Role Key) - on today's tabs and the next-day tabs
-    (Guide / Command / Shadow slots and MID spots too; Trainers / Ready For Eval / Drill Reqs follow the roster).
-    Returns 'old → new' notes."""
     rk = read_role_key()
     if not rk:
         return []
     officer_roles = {r.lower() for r in OFFICER_TAGS} | {r.lower() for r in DRILL_ROLE_FOR.values()}
-    tags = {r.lower(): t for r, t in OFFICER_TAGS.items()}   # (the standard tag where the Role Key's is blank)
+    tags = {r.lower(): t for r, t in OFFICER_TAGS.items()}
     tags.update({r.strip().lower(): t.strip() for r, _, t, _, _ in rk["roles"]
                  if r.strip().lower() in officer_roles and t.strip()})
-    try:   # (an AL position held besides their Role's position: its tag too)
+    try:
         al_tags = {}
         for p, n in al_officer_holders().items():
             t = tags.get(p.lower())
@@ -16821,12 +15382,12 @@ def sync_officer_tags() -> list:
             continue
         ch = []
         for m in lay.roster:
-            if al_tags is None:   # (couldn't read the AL table: leave names alone rather than drop AL tags)
+            if al_tags is None:
                 break
             new = officer_name(m["name"], m["role"], tags, tuple(al_tags.get(key(untag(m["name"])), ())))
             if new != m["name"] and key(untag(new)) == key(untag(m["name"])):
                 ch += [c for c in rename_changes(lay, m, new, m["role"])
-                       if not eval_tag(str(c[2] or ""))]   # (a slot showing their eval tag keeps it)
+                       if not eval_tag(str(c[2] or ""))]
                 if f"{m['name']} → {new}" not in out:
                     out.append(f"{m['name']} → {new}")
         if ch:
@@ -16835,9 +15396,6 @@ def sync_officer_tags() -> list:
 
 
 def sfa_certs_update(ws) -> list:
-    """(12/14, once) SuperFlight Admin / [SFA] stop counting as C&S on the Role Key: each SFA first gets the cert tag
-    of what they really have - their Role before the position (drill_roles.json) and their other name tags.
-    Does nothing once the Role Key says None."""
     rk = read_role_key()
     if not rk:
         return []
@@ -16882,8 +15440,6 @@ def sfa_certs_update(ws) -> list:
 
 
 def ensure_drill_roles_in_key() -> list:
-    """Adds every officer Role the Role Key doesn't have yet (counts as C&S, Drill Master's color and Trainer?
-    setting), then pushes the Role Key out (roster Role dropdowns + colors). Returns notes."""
     ws = _tabs.get(ROLE_TAB) or _find_tab(ROLE_TAB)
     pre = []
     if ws:
@@ -16933,16 +15489,12 @@ DRILL_OFFICER_STATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "
 
 
 def is_officer_role(role: str) -> bool:
-    """An officer Role (Drill / AL / SuperFlight Admin, old names too) - never someone's Role 'from before'
-    (an officer going back to a rope must not get an officer Role restored as their normal one)."""
     r = (role or "").strip().lower()
     return bool(r) and r in {x.lower() for x in list(DRILL_ROLE_FOR.values()) + DRILL_OFFICER_ROLES + AL_OFFICER_ROLES
                              + [BR_ADMIN, "Black Rope Admin", "Superflight Admin"]}
 
 
 def fallback_role(m: dict, d: dict | None) -> str:
-    """The Role someone goes back to when their officer Role comes off and there's no saved one: Black Rope for a
-    Black Rope, otherwise Drill / AL Prospective with both certs (an officer has guided / marched C&S)."""
     if rope_of("", m["name"]) == "Black" or (d and d.get("Position") == "Black Rope"):
         return "Black Rope"
     side = (d or {}).get("_sec") or track_of(m) or "Drill"
@@ -16950,7 +15502,6 @@ def fallback_role(m: dict, d: dict | None) -> str:
 
 
 def sync_drill_roles(rows: list | None = None) -> list:
-    """Roster Roles follow Drill officer positions (see DRILL_ROLE_FOR). Returns notes for the log."""
     if rows is None:
         rows, _, _ = drill_read()
     notes = ensure_drill_roles_in_key()
@@ -16961,8 +15512,8 @@ def sync_drill_roles(rows: list | None = None) -> list:
         before = {}
     managed = {r.lower() for r in DRILL_ROLE_FOR.values()} - {r.lower() for r in DRILL_ROLE_KEEP}
     canon = {r.lower(): r for r in DRILL_ROLE_FOR.values()}
-    pos_for = {r.lower(): p for p, r in DRILL_ROLE_FOR.items()}   # roster Role -> Officers table position
-    want = {}   # roster key -> Role (from the Officers table)
+    pos_for = {r.lower(): p for p, r in DRILL_ROLE_FOR.items()}
+    want = {}
     drow = {}
     for d in rows:
         k = key(untag(d["Name"]))
@@ -16970,17 +15521,15 @@ def sync_drill_roles(rows: list | None = None) -> list:
         role = DRILL_ROLE_FOR.get(d.get("Officer Position", "")) if d.get("Status") != "Inactive" else None
         want[k] = role
     data = load_all()
-    if len(roster_names(data)) < 10:   # (the roster didn't read properly - change nothing)
+    if len(roster_names(data)) < 10:
         return notes
-    # Both ways: whichever side changed since the last sync wins. The Officers table changed -> the roster Role
-    # follows; a roster Role picked from the dropdown (table unchanged) -> the Officers table follows.
     try:
         with open(DRILL_OFFICER_STATE, encoding="utf-8") as f:
             last = json.load(f)
     except Exception:
-        last = None   # (first run: the Officers table wins)
+        last = None
     first = next(iter(data.values()))[1]
-    on_roster = {}   # roster key -> (name, the officer Role they have on the roster, or None)
+    on_roster = {}
     for m in first.roster:
         k = key(untag(m["name"]))
         cur = (m["role"] or "").strip().lower()
@@ -16988,12 +15537,12 @@ def sync_drill_roles(rows: list | None = None) -> list:
     to_table = []
     for k, (n, r) in on_roster.items():
         if k not in drow:
-            continue   # (not on Drill Reqs - nothing to follow)
+            continue
         t = want.get(k) if (want.get(k) or "").lower() in managed else None
         if (r or None) == (t or None) or last is None:
             continue
         l = last.get(k)
-        if t == l and r != l:   # the roster Role was changed by hand -> the Officers table follows it
+        if t == l and r != l:
             to_table.append((drow[k]["Name"], pos_for.get(r.lower()) if r else None, n, l, r))
             want[k] = r
     for dn, pos, n, was, now in to_table:
@@ -17020,7 +15569,6 @@ def sync_drill_roles(rows: list | None = None) -> list:
                 ch.append((m["row"], lay.cols["role"], m["role"], role))
                 changed[k] = (m["name"], cur, role)
             elif not role and (cur.lower() in managed or (k in retired and cur.lower() in kept)):
-                # (a RETIRED officer loses a kept Role too - SuperFlight Admin stays only while they're an officer)
                 back = before.get(k) if not is_officer_role(before.get(k)) else None
                 back = back or fallback_role(m, drow.get(k))
                 ch.append((m["row"], lay.cols["role"], m["role"], back))
@@ -17043,15 +15591,12 @@ def sync_drill_roles(rows: list | None = None) -> list:
 
 
 def drill_row(name: str):
-    """(ws, the person's row dict) or (ws, None)."""
     ws = drill_tab()
     rows, _, _ = drill_read(ws)
     return ws, next((d for d in rows if key(untag(d["Name"])) == key(untag(name))), None)
 
 
 def drill_set_officer(name: str, position: str | None):
-    """The Officers table: `name` holds `position` (whoever held it before doesn't any more), or with position=None
-    is taken off every position. Returns the position(s) they held before."""
     ws = drill_tab()
     _, grid, officers = drill_read(ws)
     was = [p for p, n in officers.items() if n and key(untag(n)) == key(untag(name))]
@@ -17059,15 +15604,13 @@ def drill_set_officer(name: str, position: str | None):
         officers[p] = ""
     if position:
         officers[position] = untag(name)
-        set_retired(name, False)   # (an officer again - not retired any more)
+        set_retired(name, False)
     drill_write_officers(ws, officers, grid)
     ro_clear()
     return was
 
 
 def drill_set(name: str, fields: dict, add: bool = False) -> dict | None:
-    """Writes these columns for one person (adds them first with add=True). Returns their row, or None.
-    ('Officer Position' isn't a column - use drill_set_officer.)"""
     fields = {k: v for k, v in fields.items() if k in DR_MAIN}
     ws, d = drill_row(name)
     if d is None:
@@ -17076,15 +15619,15 @@ def drill_set(name: str, fields: dict, add: bool = False) -> dict | None:
         rows, grid, _ = drill_read(ws)
         m = next((x for x in roster_people(recent_all()).values() if key(untag(x["name"])) == key(untag(name))), None)
         if track_of(m) == "AL" and al_migrated() and key(untag(name)) not in both_teams():
-            return al_set_info(name, fields)   # (an AL person: their row on AL Reqs)
+            return al_set_info(name, fields)
         d = _drill_blank(name, "AL" if track_of(m) == "AL" else "Drill")
         d.update(fields)
         drill_totals(d)
         drill_write(ws, rows + [d], grid)
         return d
-    if d.get("_sec") == "AL":   # (requirements are the Drill team's - not kept for AL people)
+    if d.get("_sec") == "AL":
         fields = {k: v for k, v in fields.items() if k in DR_HEADERS}
-        if al_migrated():   # their info is on AL Reqs now
+        if al_migrated():
             got = al_set_info(d["Name"], fields)
             if got is not None:
                 d.update({k: v for k, v in fields.items() if k in AL_KEEP})
@@ -17099,14 +15642,12 @@ def drill_set(name: str, fields: dict, add: bool = False) -> dict | None:
 
 
 def drill_officers() -> list:
-    """Names of everyone in the Officers table (for 'which Drill officer passed you?')."""
     _, _, officers = ro_drill()
     return list(dict.fromkeys(untag(n) for p in DRILL_OFFICER_POSITIONS + list(officers)
                               for n in [officers.get(p, "")] if n))
 
 
 def record_drill_req(name: str, req: str, officer: str, day: str, by: str) -> str:
-    """A completed requirement: ticked on their row and put at the top of the Requirement Log. Returns a note."""
     ws, d = drill_row(name)
     if d is None or d.get("_sec") == "AL":
         raise RuntimeError(f"**{name}** isn't on the Drill Team Roster - requirements are only kept for the Drill "
@@ -17120,19 +15661,17 @@ def record_drill_req(name: str, req: str, officer: str, day: str, by: str) -> st
     return "(it was already ticked - logged again)" if was else ""
 
 
-DRILL_ADMIN_ROLES = ("Drill Team Admin", "Drill Admin", "Black Rope Admin")   # (any server the bot is in)
+DRILL_ADMIN_ROLES = ("Drill Team Admin", "Drill Admin", "Black Rope Admin")
 
 
-_ro = {}          # name -> (time, value): Drill Reqs / AL Reqs as read for permission checks and officer lists
-RO_TTL = 45      # seconds - the keep-warm loop re-reads them every 30 s, so a button press never waits on Google
+_ro = {}
+RO_TTL = 45
 
 
 _ro_busy: set = set()
 
 
 def _ro_read(name: str, fn):
-    """A cached read: fresh enough -> it; too old -> the old copy NOW and a re-read in the background (a button never
-    waits on Google); never read yet -> read it now (only right after a restart, before the keep-warm loop ran)."""
     e = _ro.get(name)
     if e is None:
         e = (time.time(), fn())
@@ -17153,13 +15692,10 @@ def _ro_read(name: str, fn):
 
 
 def ro_drill():
-    """(rows, grid, officers) of Drill Reqs - for checks / lists (never for writes)."""
     return _ro_read("drill", drill_read)
 
 
 def guide60_keys() -> set:
-    """Drill team members (not the AL side) with Guide 60s done on the Drill tab: they can guide when a hall's Guide
-    list runs out . Never fails - a bad read just means nobody extra."""
     try:
         rows, _, _ = ro_drill()
         return {key(untag(d["Name"])) for d in rows if d.get("_sec", "Drill") != "AL"
@@ -17169,19 +15705,14 @@ def guide60_keys() -> set:
         return set()
 
 
-# At most 2 REAL Guides per roster (a session's tab): a real Guide = anyone guiding who isn't on the Guide in
-# Training list (the Guide list / Guide 60s people, the Main Guide). The flights behind them are guided by Guide in
-# Training people. The first flight of each school house always gets a real Guide (Guide in Training never guides it).
 REAL_GUIDE_CAP = 2
 
 
 def git_keys(pos_s: dict) -> set:
-    """Everyone on this session's Guide in Training list."""
     return {key(untag(n)) for n in (pos_s or {}).get(GIT, [])}
 
 
 def is_lead_flight(lay: "Layout", f) -> bool:
-    """The first flight of its school house (Flight Alpha)."""
     if str(f.get("flight", "")).strip().lower().startswith("alpha"):
         return True
     same = [x for x in lay.flights if (x["hall"] or "").lower() == (f["hall"] or "").lower()]
@@ -17189,27 +15720,22 @@ def is_lead_flight(lay: "Layout", f) -> bool:
 
 
 def real_guide_count(lay: "Layout", pos_s: dict, but=None) -> int:
-    """How many Guide spots on this tab hold a real Guide (not Guide in Training). but = a spot not to count."""
     gk = git_keys(pos_s)
     return sum(1 for f in lay.flights for s in f["slots"] if s["pos"] == "Guide" and s is not but and s["name"]
                and key(untag(s["name"])) not in gk)
 
 
 def real_guides_full(lay: "Layout", pos_s: dict, f, s) -> bool:
-    """Would a real Guide in this spot go over the cap? (Never for a first flight - that one always gets one.)"""
     return not is_lead_flight(lay, f) and real_guide_count(lay, pos_s, but=s) >= REAL_GUIDE_CAP
 
 
 def keep_put_keys(lay: "Layout") -> set:
-    """People never pulled into a Guide spot as a fill-in: the Drill Master and Drill Vice Comm. (they march MID) and
-    the Main Guide (Alpha's Guide). Evals are kept out separately (eval tags)."""
     roles = {DRILL_ROLE_FOR.get("Drill Master", "Drill Master").lower(),
              DRILL_ROLE_FOR.get("Vice Drill Master", "Drill Vice Comm.").lower(), "main guide"}
     return {key(m["name"]) for m in lay.roster if (m["role"] or "").strip().lower() in roles}
 
 
 def ro_al_officers() -> dict:
-    """The AL Officers table - for checks / lists."""
     return _ro_read("al", lambda: al_read()[2])
 
 
@@ -17218,21 +15744,17 @@ def ro_clear():
 
 
 async def keep_warm_loop():
-    """Every 30 s: the reads a button / form needs (Drill Reqs, the AL Officers table, the Discord links) - so they're
-    ready the moment someone presses something (Drill panel forms used to time out waiting on them)."""
     await asyncio.sleep(20)
     while True:
         try:
             def _warm():
                 _ro["drill"] = (time.time(), drill_read())
-                # the AL tab is on another spreadsheet - read live, not from the mirror: every 2 minutes, not 30 s
-                # (429 read quota). A button never waits either way: an older copy is used and refreshed behind it.
                 if time.time() - _ro.get("al", (0,))[0] > 110:
                     try:
                         _ro["al"] = (time.time(), al_read()[2])
                     except Exception as e:
                         print("keep warm (AL):", repr(e))
-                if time.time() - _links["t"] > 240:   # (the links' own cache is 5 minutes - refreshed before it runs out)
+                if time.time() - _links["t"] > 240:
                     load_links(force=True)
             await asyncio.to_thread(_warm)
         except Exception as e:
@@ -17241,7 +15763,6 @@ async def keep_warm_loop():
 
 
 def is_drill_master(inter) -> bool:
-    """The Drill Master (on the Drill Reqs Officers table): can use every Drill team command and tool."""
     uid = getattr(getattr(inter, "user", None), "id", None)
     me = linked_name(uid) if uid else None
     if not me:
@@ -17254,8 +15775,6 @@ def is_drill_master(inter) -> bool:
 
 
 def is_drill_officer(inter) -> bool:
-    """Drill officers / Drill team admins: record requirements and set teams for anyone. A Discord role (in either
-    server), a server admin of a server the bot is in, or a name on the Officers table."""
     if has_role(inter, ADMIN_ROLE, DRILL_OFFICER_ROLE, *DRILL_ADMIN_ROLES, drill=True):
         return True
     perms = getattr(inter.user, "guild_permissions", None)
@@ -17285,19 +15804,15 @@ def drill_card(d: dict) -> str:
     return "\n".join(lines)
 
 
-# missing-info header (from info_missing / info_missing_fast) -> the form field it maps to
 _INFO_MISS_FIELD = {"First Name": "first", "Phone": "phone", "Rank": "rank", "Projected Graduation": "grad",
                     "Drill Start": "start", "team(s)": "teams"}
 
 
 async def drill_info_form(inter: discord.Interaction, name: str, only: list | None = None):
-    """'Your drill info': phone, rank, projected graduation, drill start (filled in with what's there). With `only`
-    (a list of what's missing, from info_missing), it asks for just those - the rest they can update themselves with
-    My info. Without it (My info / an officer editing someone), it shows everything."""
     _, d = await asyncio.to_thread(drill_row, name)
     d = d or {}
     today = dt.datetime.now(TZ).date()
-    al = await asyncio.to_thread(is_al_side, name, d)   # (AL people: no teams, no drill start - they don't drill)
+    al = await asyncio.to_thread(is_al_side, name, d)
 
     async def done(j, v):
         await j.response.defer(ephemeral=True)
@@ -17331,7 +15846,7 @@ async def drill_info_form(inter: discord.Interaction, name: str, only: list | No
             fmulti("teams", "Which team(s) do you want to be on?", DRILL_TEAMS,
                    default=[t for t in DRILL_TEAMS if str(d.get(t) or "").strip().lower() in ("yes", "true", "x")],
                    help="Pick one or more")]
-    if only is not None and "their row" not in only:   # only what they're missing - they can update the rest with My info
+    if only is not None and "their row" not in only:
         want = {_INFO_MISS_FIELD.get(x, x) for x in only}
         sel = [f for f in fields if f["key"] in want]
         if sel:
@@ -17340,17 +15855,13 @@ async def drill_info_form(inter: discord.Interaction, name: str, only: list | No
     await inter.response.send_modal(Form(title, fields, done, "drill info"))
 
 
-
 def is_al_side(name: str, d: dict | None = None) -> bool:
-    """On the AL side (AL section of Drill Reqs, or an AL role on the roster) - not the Drill team."""
     if d and d.get("_sec"):
         return d["_sec"] == "AL"
     m = next((x for _, l in recent_all().values() for x in l.roster if key(untag(x["name"])) == key(untag(name))), None)
     return track_of(m) == "AL"
 
 async def add_to_both_rosters(n: str, picked: list | None = None) -> tuple:
-    """Someone on BOTH rosters - a Drill Team Roster row on the Drill tab and a row on the AL tab - with these Drill
-    teams (None = their Drill teams are left as they are). Returns (message, notes). RuntimeError = why not."""
     k = key(untag(n))
     await asyncio.to_thread(lambda: save_both_teams(both_teams() | {k}))
     await asyncio.to_thread(lambda: save_one_team(one_team() - {k}))
@@ -17370,23 +15881,18 @@ async def add_to_both_rosters(n: str, picked: list | None = None) -> tuple:
             + (f": Drill teams: {', '.join(picked)}" if picked else ""), notes)
 
 
-# 'Set someone's team': AL + Drill, AL team or Drill team - the same choice on the website and in Discord
 TEAM_BOTH, TEAM_AL, TEAM_DRILL = "AL + Drill (both teams)", "AL team", "Drill team"
 TEAM_CHOICES = [TEAM_BOTH, TEAM_AL, TEAM_DRILL]
 
 
 def _sheet_role(role: str) -> str:
-    """The bot's name for a Role -> the name the sheet uses now (the Role Key may have renamed it)."""
     return next((now for o, now in _renames["roles"].items() if o.strip().lower() == role.lower()), role)
 
 
 def switch_prospect_side(n: str, side: str) -> list:
-    """AL Prospective <-> Drill Prospective on both roster tabs (certs kept), so the roster says `side`. Anyone
-    else whose Role puts them on the other side: RuntimeError (ropes / officer Roles are changed on the sheet).
-    Hold write_lock. Returns notes."""
     src, dst = (AL_ROLES, DRILL_ROLES) if side == "Drill" else (DRILL_ROLES, AL_ROLES)
     plan = []
-    for sess, (ws, lay) in load_all().items():   # (checked on both tabs before anything is written)
+    for sess, (ws, lay) in load_all().items():
         m = lay.by_key.get(key(n))
         if not m:
             continue
@@ -17404,19 +15910,18 @@ def switch_prospect_side(n: str, side: str) -> list:
         notes.append(f"📋 {sess}: Role {m['role']} → **{new}**")
     if plan:
         _cache["t"] = 0
-        _all_cache["t"] = 0   # (sync_drill / the AL tab read the roster from here)
+        _all_cache["t"] = 0
     return notes
 
 
 async def set_team(n: str, team: str) -> tuple:
-    """Puts someone on AL + Drill, just AL or just Drill. Returns (message, notes). RuntimeError = why not."""
     if team == TEAM_BOTH:
         return await add_to_both_rosters(n)
     side = "AL" if team == TEAM_AL else "Drill"
     k = key(untag(n))
-    def lists():   # (inside write_lock: sync_drill reads and saves these too, so it can't undo this halfway)
+    def lists():
         save_both_teams(both_teams() - {k})
-        save_one_team(one_team() | {k})   # (sync_drill won't put them back on both)
+        save_one_team(one_team() | {k})
         marks = al_people_marks()
         if side == "AL":
             marks["removed"] = [x for x in marks["removed"] if x != k]
@@ -17434,24 +15939,23 @@ async def set_team(n: str, team: str) -> tuple:
 
 
 def teams_picked(answer) -> list:
-    """'Regulation, Guidon' -> ['Regulation', 'Guidon'] (only real team names)."""
     got = {key(x) for x in str(answer or "").split(",")}
     return [t for t in DRILL_TEAMS if key(t) in got]
 
 
 INFO_PENDING_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "info_pending.json")
-INFO_REMINDERS = 3   # DMs (a day apart) before the log channel is told instead
+INFO_REMINDERS = 3
 _info_lock = threading.Lock()
 
 
-INFO_PENDING_START = {"Paulo": "Drill"}   # (joined before his info was followed up)
+INFO_PENDING_START = {"Paulo": "Drill"}
 
 
 def _info_pending() -> dict:
     try:
         with open(INFO_PENDING_FILE, encoding="utf-8") as fh:
             return json.load(fh)
-    except Exception:   # (first time: the people who joined before this existed)
+    except Exception:
         out = {}
         for n, side in INFO_PENDING_START.items():
             uid = linked_user(n)
@@ -17475,7 +15979,6 @@ def info_pending_add(uid: int, name: str, side: str):
 
 
 def info_missing(name: str, side: str) -> list:
-    """What's still missing from someone's team info (Drill: phone, rank, drill start, a team - AL: rank)."""
     _, d = drill_row(name)
     if d is None:
         return ["their row"]
@@ -17487,7 +15990,6 @@ def info_missing(name: str, side: str) -> list:
 
 
 def info_missing_fast(name: str):
-    """(side, [missing]) from the cached Drill Reqs read (no wait on Google) - side None = not on Drill / AL."""
     rows, _, _ = ro_drill()
     d = next((x for x in rows if key(untag(x["Name"])) == key(untag(name))), None)
     if d is None:
@@ -17501,15 +16003,12 @@ def info_missing_fast(name: str):
 
 
 async def info_gate(i: discord.Interaction) -> bool:
-    """Before anything Drill / AL: someone on the team whose info is still missing (phone, rank, drill start, team -
-    AL: first name, phone, rank, graduation) gets the info form first (Linecker joined, closed the step and was
-    never asked again). Officers aren't stopped. True = the form was opened (the button press is used up)."""
     try:
         me = await asyncio.to_thread(linked_name, i.user.id)
         if not me:
             return False
         side, missing = await asyncio.to_thread(info_missing_fast, me)
-        if side == "Drill" and "team(s)" in missing:   # their team roles in the Drill team server count
+        if side == "Drill" and "team(s)" in missing:
             teams = teams_from_roles(i.user.id)
             if teams:
                 async with write_lock:
@@ -17528,7 +16027,6 @@ async def info_gate(i: discord.Interaction) -> bool:
 
 
 class DrillInfoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"teaminfo:fill"):
-    """On the reminder DM: opens your team info form (keeps working after a restart)."""
 
     def __init__(self):
         super().__init__(discord.ui.Button(label="Fill in my info", emoji="📋", style=discord.ButtonStyle.success,
@@ -17547,9 +16045,6 @@ class DrillInfoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"team
 
 
 async def info_reminders():
-    """New members' team info: asked right where they joined (the button under their welcome - and pressing 'Add me
-    to the roster' again opens it). No DMs. A day after joining, if it's still not filled in, the log channel is
-    told once so an officer can follow up. Filled in = taken off the list."""
     with _info_lock:
         pend = await asyncio.to_thread(_info_pending)
     if not pend:
@@ -17576,9 +16071,8 @@ async def info_reminders():
 
 
 async def offer_drill_info(inter: discord.Interaction, name: str):
-    """After 'Add me to the roster' (Drill side): a button for the second step - their drill info."""
     v = discord.ui.View(timeout=None)
-    v.add_item(DrillInfoButton())   # (the permanent one - it still works days later, after restarts too)
+    v.add_item(DrillInfoButton())
     al = await asyncio.to_thread(is_al_side, name)
     await inter.followup.send(
         ("⚠️ **One more step (needed):** your first name, phone number, rank and graduation date, press the button."
@@ -17600,13 +16094,7 @@ async def drillteam(inter: discord.Interaction, name: str | None = None):
                     "/drillteam")
 
 
-# ---- weekly duties: a section on the Drill tab (right of the Requirement Log) - who's on each duty this week.
-# Superflight Admin and the Drill Recruitment Officer add / remove / clear / notify, and set weekly reminder times.
-WEEKLY_DUTIES = ["Wolfpack Wednesday", "IP Tour"]   # the Drill team's (its columns on the Drill tab)
-# The AL team's weekly duties: the AL Tracker sheet's Duties tab (laid out like the paper schedule - see the AL
-# Tracker section). Columns of blocks: (banner, subtitle, sections | "MEETINGS"); a section = (title, duty name - or
-# one per slot column, color, slot column headers, row labels). A label ending in '*' = a fixed spot the Commander /
-# Vice fill by hand (sign-ups and /alteam add never write there).
+WEEKLY_DUTIES = ["Wolfpack Wednesday", "IP Tour"]
 _ALT_SHIFT = ["Rope on Call", "2000-0000 (Smith)", "2000-0000 (Holbrook)"]
 ALT_DUTY_COLUMNS = [
     [("WEEK", "Tick the box next to a name if they missed it", [
@@ -17641,33 +16129,27 @@ ALT_MEETING_TIMES = [("Thursday", "EVERYONE (INVITE A FRIEND)", "N/A"),
 AL_WEEKLY_DUTIES = list(dict.fromkeys(d for col in ALT_DUTY_COLUMNS for _, _, content in col if content != "MEETINGS"
                                       for _, duty, _, _, _ in content
                                       for d in (duty if isinstance(duty, tuple) else (duty,))))
-AL_PAINT_DUTIES = ["Wolfpack Wednesday", "IP Tour", "IP Pickup"]   # (what the AL tab's WEEKLY DUTIES section shows)
+AL_PAINT_DUTIES = ["Wolfpack Wednesday", "IP Tour", "IP Pickup"]
 DUTY_TITLE = "WEEKLY DUTIES"
-DUTY_BOTH = "All"                                     # (every duty of that team - "Both" still accepted)
+DUTY_BOTH = "All"
 
 
 def duties_of(team: str = "drill") -> list:
-    """That team's weekly duties."""
     return list(AL_WEEKLY_DUTIES if team == "al" else WEEKLY_DUTIES)
 DUTY_ACTS = ["Add someone", "Remove someone", "Clear section", "Notify section", "Add a reminder schedule",
              "Remove a reminder schedule"]
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 DUTY_SCHED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "duty_schedules.json")
-# The same weekly-duties machinery serves both teams. Drill's lists live on the Drill tab's WEEKLY DUTIES section;
-# AL's live in a state file (the AL tab's layout is dynamic) and every DM / sign-up panel / reminder for AL goes out
-# through the AL bot. Same duties for now - more AL duties can be added later.
 DUTY_TEAMS = {"drill": {"bot": "drill", "name": "Drill Bot", "label": "Drill team", "cmd": "/drillteam"},
               "al": {"bot": "al", "name": "AL Bot", "label": "AL team", "cmd": "/alteam"}}
 AL_DUTY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_duties.json")
 
 
 def duty_c() -> int:
-    """The first column of the weekly duties section (one spacer after the Requirement Log - it moves with it)."""
     return DR_COLS + 1
 
 
 def duties_ensure(ws=None):
-    """The section's title and headers (made the first time, columns added if the tab is too narrow)."""
     ws = ws or drill_tab()
     c0 = duty_c()
     need = c0 + len(WEEKLY_DUTIES)
@@ -17688,9 +16170,6 @@ DUTY_STYLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "duti
 
 
 def duties_style(ws):
-    """The section looks like the tab's other blocks (Officers, Drill Team Roster, Prospect Requirements, Requirement
-    Log): a narrow spacer column before it, a bold title bar, a colored header row, banded rows, a thick border, the
-    same font / alignment and row heights."""
     sid, rows = ws.id, max(ws.row_count, 300)
     c0, c1 = duty_c(), duty_c() + len(WEEKLY_DUTIES)
     rng = lambda r0, r1=None, a=c0, z=c1: {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1 or rows,
@@ -17704,9 +16183,9 @@ def duties_style(ws):
     for bd in sh.get("bandedRanges", []):
         r_ = bd["range"]
         a_, z_ = r_.get("startColumnIndex", 0), r_.get("endColumnIndex", 10 ** 6)
-        if a_ >= c0 - 1:          # (a band of this section / the gap: gone)
+        if a_ >= c0 - 1:
             reqs.append({"deleteBanding": {"bandedRangeId": bd["bandedRangeId"]}})
-        elif z_ > c0 - 1:          # (a Requirement Log band running past the log: cut back to the log's edge)
+        elif z_ > c0 - 1:
             reqs.append({"updateBanding": {"bandedRange": {"bandedRangeId": bd["bandedRangeId"],
                                                             "range": {**r_, "endColumnIndex": c0 - 1}},
                                            "fields": "range"}})
@@ -17735,7 +16214,6 @@ def duties_style(ws):
                                                      "format": {"backgroundColorStyle": {"rgbColor": _rgb(band)}}}}}}]),
         {"updateBorders": {"range": rng(0), "top": thick, "bottom": thick, "left": thick, "right": thick,
                            "innerVertical": {"style": "SOLID", "color": _rgb("D5DAE3")}}},
-        # the spacer column between the Requirement Log and this: narrow and plain, like the tab's other gaps
         {"repeatCell": {"range": rng(0, None, c0 - 1, c0), "cell": {"userEnteredFormat": {}},
                         "fields": "userEnteredFormat(backgroundColorStyle)"}},
         {"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": c0 - 1,
@@ -17752,7 +16230,6 @@ def duties_style(ws):
 
 
 def duties_restyle_once():
-    """The section made before it had the tab's look gets it once."""
     try:
         with open(DUTY_STYLE_FILE, encoding="utf-8") as fh:
             if json.load(fh).get("v") == 3:
@@ -17767,7 +16244,6 @@ def duties_restyle_once():
 
 
 def _al_duties_load() -> dict:
-    """AL's duty lists {duty: [names]} - a state file, not a sheet section."""
     try:
         with open(AL_DUTY_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -17777,8 +16253,6 @@ def _al_duties_load() -> dict:
 
 
 def duties_read(team: str = "drill") -> dict:
-    """{duty: [names, top down]}. Drill: the WEEKLY DUTIES section on the Drill tab. AL: the AL Tracker's Duties tab
-    (can't be read: the old state file, so reminders still go out)."""
     if team == "al":
         try:
             return alt_duties_read()
@@ -17793,9 +16267,9 @@ def duties_read(team: str = "drill") -> dict:
 
 def duties_write(team: str, duty: str, names: list):
     if team == "al":
-        alt_duty_set(duty, names)   # (the AL Tracker's Duties tab - full -> RuntimeError)
+        alt_duty_set(duty, names)
         try:
-            al_duties_paint()   # keep the section on the AL tab in step with the change
+            al_duties_paint()
         except Exception as e:
             print("AL weekly duties paint:", repr(e))
         return
@@ -17814,7 +16288,6 @@ def duty_list(choice: str, team: str = "drill") -> list:
 
 
 def duty_person(typed: str) -> str | None:
-    """A typed name -> the roster name (exact, else the only one it starts with)."""
     names = roster_names(recent_all())
     k = key(untag(typed or ""))
     if not k:
@@ -17913,8 +16386,6 @@ def _duty_msgs_raw() -> dict:
 
 
 def duty_messages(team: str = "drill") -> dict:
-    """{duty: the notify message} - what Notify (and the weekly reminders) say; set on the Weekly duties page and kept
-    until it's changed again. Stored per team ({team: {duty: msg}}); an old flat file is read as the Drill team's."""
     raw = _duty_msgs_raw()
     d = raw.get(team, {}) if (set(raw) & set(DUTY_TEAMS)) else (raw if team == "drill" else {})
     return {x: (d.get(x) or DUTY_MSG_DEFAULT) for x in duties_of(team)}
@@ -17922,7 +16393,7 @@ def duty_messages(team: str = "drill") -> dict:
 
 def set_duty_message(team: str, duty: str, text: str) -> str:
     raw = _duty_msgs_raw()
-    if raw and not (set(raw) & set(DUTY_TEAMS)):   # migrate an old flat file -> nested under Drill
+    if raw and not (set(raw) & set(DUTY_TEAMS)):
         raw = {"drill": raw}
     d = raw.setdefault(team, {})
     text = (text or "").strip()[:1500]
@@ -17937,8 +16408,6 @@ def set_duty_message(team: str, duty: str, text: str) -> str:
 
 
 async def duty_notify(team: str, choice: str, why: str = "") -> str:
-    """DMs (from that team's bot) everyone on these duties - the duty's notify message, then who's on it. Returns a
-    summary."""
     lists = await asyncio.to_thread(duties_read, team)
     msgs = duty_messages(team)
     bot = DUTY_TEAMS[team]["bot"]
@@ -17961,7 +16430,6 @@ async def duty_notify(team: str, choice: str, why: str = "") -> str:
 
 
 async def duty_reminder_loop():
-    """Every minute: a weekly reminder whose day and time have come sends its DMs (once a week)."""
     await asyncio.sleep(30)
     while True:
         try:
@@ -17986,29 +16454,12 @@ async def duty_reminder_loop():
         await asyncio.sleep(60)
 
 
-# ---- The AL Tracker: its own spreadsheet, for the AL Commander and Vice (share it as Editor only with them -
-# everyone else View). Every AL's meeting attendance (from the AL attendance Google form: attended / missed excused /
-# missed not excused / waiting for a decision), assigned duties attended / missed (the Duties tab - the AL team's
-# weekly duties live there now: /alteam, the sign-up panel and the reminders read and write it), and the feedback the
-# Commander / Vice give (Excellence / Deficiency / Out of scope). Tabs:
-#   Overview     - one row per AL with all of it (bot-written, every 2 minutes)
-#   Duties       - this week's schedule (Commander / Vice): a name dropdown per spot + a box to tick if they missed it.
-#                  Every Monday the past week goes in the Duty Log and the ticks are cleared (the names stay)
-#   Excusals     - every 'I'm missing the meeting' form answer (added by the bot) - Commander / Vice set Excused or
-#                  Not excused from the reason; blank = still waiting. A row typed by hand counts too
-#   Feedback     - Commander / Vice type one row per piece of feedback
-#   Meeting Log  - every meeting, every AL expected there and what they were (bot-written)
-#   Duty Log     - every past week's duties, attended / missed (bot-written)
-#   Lists        - (hidden) the AL names for the dropdowns
-# A meeting counts once 3+ people checked in for it. Who's expected: Sunday / Thursday everyone, Tuesday the ropes
-# (and officers), Monday the officers - each person only from the first time they show up on the form (or from the day
-# the tracker started). Missing a meeting without the form = Not excused (Commander / Vice can add an Excusals row).
 AL_SHEET_ID = os.getenv("AL_SHEET_ID", "").strip()
 AL_FORM_SHEET_ID = os.getenv("AL_FORM_SHEET_ID", "").strip()
 AL_FORM_TAB = os.getenv("AL_FORM_TAB", "V3 - Final Attendance Form").strip()
 ALT_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_tracker.json")
 ALT_VERSION = 5
-ALT_EVERY = 120   # (every 2 minutes - the Excel copy follows quickly; ~5 reads a minute)                     # seconds between syncs
+ALT_EVERY = 120
 ALT_OV, ALT_DU, ALT_EX, ALT_FB, ALT_ML, ALT_DL, ALT_LI = ("Overview", "Duties", "Excusals", "Feedback", "Meeting Log",
                                                          "Duty Log", "Lists")
 ALT_MEETINGS = {"Sunday (Weekly Schedule)": (6, "all"), "Thursday (Recruitment)": (3, "all"),
@@ -18023,7 +16474,7 @@ ALT_ML_HEAD = ["Meeting Date", "Meeting", "Name", "Status", "Reason"]
 ALT_OV_HEAD = ["Name", "Rope", "Position", "Meetings Attended", "Missed: Excused", "Missed: Not Excused",
                "Waiting on Excusal", "Meeting Attendance", "Attendance (Excused Counted)", "Duties Attended", "Duties Missed", "Excellence",
                "Deficiency", "Out of Scope", "Last Meeting"]
-gc_al = gspread.service_account(filename=CREDS_FILE)   # (its own client: the sheet mirror only follows the roster sheet)
+gc_al = gspread.service_account(filename=CREDS_FILE)
 _alt = {"book": None, "ws": {}, "tell": [], "duties": None, "duties_t": 0.0, "written": {}, "fails": 0}
 _alt_lock = threading.Lock()
 
@@ -18035,7 +16486,6 @@ def alt_book():
 
 
 def alt_ws(title: str):
-    """A tab, kept between passes (each book.worksheet is a read - the bot shares 60 reads a minute)."""
     if title not in _alt["ws"]:
         _alt["ws"] = {w.title: w for w in alt_book().worksheets()}
     return _alt["ws"][title]
@@ -18064,10 +16514,7 @@ def alt_week_text(mon: dt.date) -> str:
     return f"{mon:%b} {mon.day} - {sun:%b} {sun.day}"
 
 
-# ---------- the Duties tab's layout (fixed: the bot reads and writes it by position)
 def alt_duty_layout() -> dict:
-    """{cells: {(r, c): text}, slots: [{duty, label, r, c, m, fixed}], blocks: [...] for the formatting,
-    titles: {(r, c): title} - checked before every read (a layout changed by hand isn't written over)}."""
     cells, slots, blocks, titles = {}, [], [], {}
     for g, column in enumerate(ALT_DUTY_COLUMNS):
         c0, r = g * 6, 0
@@ -18109,7 +16556,7 @@ def alt_duty_layout() -> dict:
                             slots.append({"duty": dn, "label": lab.rstrip("*") or title, "r": r, "c": c0 + 1 + 2 * j,
                                           "m": c0 + 2 + 2 * j, "fixed": fixed})
                         r += 1
-            r += 1   # (a blank row between blocks)
+            r += 1
     return {"cells": cells, "slots": slots, "blocks": blocks, "titles": titles}
 
 
@@ -18117,9 +16564,7 @@ def alt_duty_capacity(duty: str) -> int:
     return sum(1 for s in alt_duty_layout()["slots"] if s["duty"] == duty and not s["fixed"])
 
 
-# ---------- names: the form's free-typed 'Last, First' -> the AL tab's people
 def alt_people() -> dict:
-    """{key: AL tab row} (with _display = 'Last, First' and _pos = their AL officer position, if any)."""
     _, _, officers, people, _, _ = al_read()
     pos_of = {key(untag(n)): p for p, n in officers.items() if n}
     for k, d in people.items():
@@ -18133,14 +16578,13 @@ def _alt_index(people: dict) -> list:
     idx = []
     for k, d in people.items():
         parts = untag(d.get("Name") or "").split()
-        ini = parts[-1].lower() if len(parts) > 1 and len(parts[-1]) == 1 else ""   # ('Brown E': E = first initial)
+        ini = parts[-1].lower() if len(parts) > 1 and len(parts[-1]) == 1 else ""
         last = key(" ".join(parts[:-1]) if ini else " ".join(parts))
         idx.append((last, key(d.get("First Name") or "") or ini, k))
     return idx
 
 
 def alt_match(text: str, idx: list) -> str | None:
-    """The AL person a typed name is (their key), or None when it's nobody / could be more than one."""
     t = re.sub(r"\s+", " ", (text or "").replace(".", " ")).strip()
     if not t:
         return None
@@ -18154,8 +16598,8 @@ def alt_match(text: str, idx: list) -> str | None:
     for last, first in splits:
         hits = [(f, k) for l, f, k in idx if l and l == last]
         if first:
-            hits = [(f, k) for f, k in hits if not f or f[0] == first[0]]   # (first initial can't contradict)
-            for full in (True, False):   # a whole first name first, then an initial ('Brown E')
+            hits = [(f, k) for f, k in hits if not f or f[0] == first[0]]
+            for full in (True, False):
                 exact = [k for f, k in hits if f and (len(f) > 1) == full and (f.startswith(first) or first.startswith(f))]
                 if len(exact) == 1:
                     return exact[0]
@@ -18170,9 +16614,7 @@ def alt_display(name: str, people: dict | None = None) -> str:
     return d["_display"] if d else untag(name)
 
 
-# ---------- reading / writing the Duties tab
 def alt_duties_state(fresh: bool = False) -> dict:
-    """{week, slots: [... + name, key, missed]} from the Duties tab (cached a minute)."""
     if not fresh and _alt["duties"] and time.time() - _alt["duties_t"] < 60:
         return _alt["duties"]
     lay = alt_duty_layout()
@@ -18195,7 +16637,6 @@ def alt_duties_state(fresh: bool = False) -> dict:
 
 
 def alt_duties_read() -> dict:
-    """{duty: [names]} - roster names where the name matches someone on the AL tab (so DMs find them)."""
     people = alt_people()
     st = alt_duties_state()
     out = {d: [] for d in AL_WEEKLY_DUTIES}
@@ -18214,8 +16655,6 @@ def alt_duty_free(duty: str) -> int:
 
 
 def alt_duty_set(duty: str, names: list):
-    """The duty holds exactly these names: anyone not in it is taken out of their spot (their Missed tick too), new
-    names go in the first empty spots (never a fixed one, like Pack Liaison). Full -> RuntimeError."""
     people = alt_people()
     st = alt_duties_state(fresh=True)
     slots = [s for s in st["slots"] if s["duty"] == duty]
@@ -18236,7 +16675,6 @@ def alt_duty_set(duty: str, names: list):
     _alt["duties"] = None
 
 
-# ---------- building the sheet (once; ALT_VERSION bumps re-format it)
 def _alt_tab(book, title: str, rows: int, cols: int, index: int):
     try:
         return book.worksheet(title)
@@ -18268,7 +16706,6 @@ def _alt_text(size=10, bold=False, color="000000", italic=False) -> dict:
 
 
 def _alt_table_tab(ws, head: list, color: str, widths: list, title: str, note: str) -> list:
-    """Requests for a plain table tab: a title bar (row 1), a note (row 2), the colored header (row 3), banded rows."""
     sid, W = ws.id, len(head)
     out = [
         {"updateSheetProperties": {"properties": {"sheetId": sid, "gridProperties": {"frozenRowCount": 3}},
@@ -18304,7 +16741,6 @@ def _alt_table_tab(ws, head: list, color: str, widths: list, title: str, note: s
 
 
 def alt_build(force: bool = False) -> list:
-    """Makes / re-formats the tracker's tabs. Returns notes."""
     st = alt_state()
     if st.get("built") == ALT_VERSION and not force:
         return []
@@ -18315,9 +16751,9 @@ def alt_build(force: bool = False) -> list:
     old = {s["properties"]["title"]: s for s in meta["sheets"]}
     notes, reqs = [], []
     mine = (ALT_OV, ALT_DU, ALT_EX, ALT_FB, ALT_ML, ALT_DL, ALT_LI)
-    for s in old.values():   # (re-formatting: drop the bands / protections / rules made last time)
+    for s in old.values():
         if s["properties"]["title"] not in mine:
-            continue   # (only the tracker's own tabs - the AL tab's look is sync_al's)
+            continue
         reqs += [{"deleteBanding": {"bandedRangeId": b["bandedRangeId"]}} for b in s.get("bandedRanges", [])]
         reqs += [{"deleteProtectedRange": {"protectedRangeId": p["protectedRangeId"]}} for p in s.get("protectedRanges", [])]
         reqs += [{"deleteConditionalFormatRule": {"sheetId": s["properties"]["sheetId"], "index": 0}}
@@ -18326,7 +16762,7 @@ def alt_build(force: bool = False) -> list:
         book.batch_update({"requests": reqs})
     ov = _alt_tab(book, ALT_OV, 150, 20, 0)
     if ov.row_count > 150 and not any(cell(ov.get("A150:A160"), i, 0) for i in range(10)):
-        ov.resize(rows=150)   # (the Overview is one row per AL - no thousand empty banded rows)
+        ov.resize(rows=150)
     du = _alt_tab(book, ALT_DU, 90, 18, 1)
     ex = _alt_tab(book, ALT_EX, 1000, len(ALT_EX_HEAD), 2)
     fb = _alt_tab(book, ALT_FB, 1000, len(ALT_FB_HEAD), 3)
@@ -18350,15 +16786,14 @@ def alt_build(force: bool = False) -> list:
         "range": {"sheetId": ws.id}, "description": f"{what} - written by the bot (changes here would be overwritten)",
         "editors": {"users": [bot_email] if bot_email else []}}}}
     reqs = []
-    # Overview
     reqs += _alt_table_tab(ov, ALT_OV_HEAD, "1F3864", [150, 70, 130] + [92] * 4 + [100] + [92] * 6 + [100], "AL TRACKER",
                            "Every AL: meetings (from the attendance form), duties (the Duties tab) and feedback "
                            "(the Feedback tab). Updated by the bot every 2 minutes - edit Duties, Excusals and "
                            "Feedback, not this tab.")
-    pct = ALT_OV_HEAD.index("Meeting Attendance")   # (+ the next column: excused misses counted as there)
+    pct = ALT_OV_HEAD.index("Meeting Attendance")
     reqs.append(_alt_fmt(ov.id, 3, 300, 1, len(ALT_OV_HEAD), {"horizontalAlignment": "CENTER"}))
-    lm = ALT_OV_HEAD.index("Last Meeting")   # (set every column's format: a number in a cell that once held a date
-    reqs.append(_alt_fmt(ov.id, 3, 300, 3, lm, {"numberFormat": {"type": "NUMBER", "pattern": "0"}}))  # shows a date)
+    lm = ALT_OV_HEAD.index("Last Meeting")
+    reqs.append(_alt_fmt(ov.id, 3, 300, 3, lm, {"numberFormat": {"type": "NUMBER", "pattern": "0"}}))
     reqs.append(_alt_fmt(ov.id, 3, 300, lm, lm + 1, {"numberFormat": {"type": "DATE", "pattern": "m/d"}}))
     reqs.append(_alt_fmt(ov.id, 3, 300, pct, pct + 2, {"numberFormat": {"type": "PERCENT", "pattern": "0%"}}))
     for cond, color in ((("NUMBER_GREATER_THAN_EQ", "0.8"), "B7E1CD"), (("NUMBER_BETWEEN", "0.6", "0.7999"), "FCE8B2"),
@@ -18382,7 +16817,6 @@ def alt_build(force: bool = False) -> list:
             "ranges": [_alt_rng(ov.id, 3, 300, c, c + 1)],
             "booleanRule": {"condition": {"type": "NUMBER_GREATER", "values": [{"userEnteredValue": "0"}]},
                             "format": {"backgroundColorStyle": {"rgbColor": _rgb(color)}}}}}})
-    # Excusals
     reqs += _alt_table_tab(ex, ALT_EX_HEAD, "B45F06", [100, 170, 160, 360, 110, 130, 10], "EXCUSALS",
                            "Every 'I'm missing the meeting' answer from the form shows up here. Commander / Vice: set "
                            "Excused? to Excused or Not excused from the reason (blank = still waiting). Someone who "
@@ -18402,7 +16836,6 @@ def alt_build(force: bool = False) -> list:
         "ranges": [_alt_rng(ex.id, 3, 1000, 4, 5)],
         "booleanRule": {"condition": {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": '=AND($C4<>"",$E4="")'}]},
                         "format": {"backgroundColorStyle": {"rgbColor": _rgb("FCE8B2")}}}}}})
-    # Feedback
     reqs += _alt_table_tab(fb, ALT_FB_HEAD, "38761D", [100, 170, 120, 420, 150], "FEEDBACK",
                            "Commander / Vice: one row per piece of feedback. Excellence and Deficiency = feedback "
                            "given; Out of scope = went past their requirements (helping with other duties or "
@@ -18414,7 +16847,6 @@ def alt_build(force: bool = False) -> list:
             "ranges": [_alt_rng(fb.id, 3, 1000, 2, 3)],
             "booleanRule": {"condition": {"type": "TEXT_EQ", "values": [{"userEnteredValue": val}]},
                             "format": {"backgroundColorStyle": {"rgbColor": _rgb(color)}}}}}})
-    # Meeting Log / Duty Log
     reqs += _alt_table_tab(ml, ALT_ML_HEAD, "0B5394", [100, 170, 170, 130, 380], "MEETING LOG",
                            "Every meeting (3+ check-ins on the form) and every AL expected there. Written by the bot.")
     for val, color in (("Attended", "B7E1CD"), ("Excused", "CFE2F3"), ("Not excused", "F4C7C3"), ("Waiting", "FCE8B2")):
@@ -18433,9 +16865,8 @@ def alt_build(force: bool = False) -> list:
              {"updateSheetProperties": {"properties": {"sheetId": li.id, "hidden": True}, "fields": "hidden"}}]
     reqs += _alt_duties_format(du, name_dd)
     book.batch_update({"requests": reqs})
-    # the Duties tab's text (only on a fresh tab - never over names already there)
     lay = alt_duty_layout()
-    if not any(c for r in du.get("A1:R90") for c in r if c not in ("TRUE", "FALSE")):   # (checkboxes read FALSE)
+    if not any(c for r in du.get("A1:R90") for c in r if c not in ("TRUE", "FALSE")):
         grid = [[""] * 17 for _ in range(1 + max(r for r, _ in lay["cells"]))]
         for (r, c), v in lay["cells"].items():
             grid[r][c] = v
@@ -18445,7 +16876,7 @@ def alt_build(force: bool = False) -> list:
             grid[s["r"]][s["m"]] = False
         du.update(values=grid, range_name=f"A1:{a1(len(grid) - 1, 16)}", value_input_option="USER_ENTERED")
         st["week"] = mon.isoformat()
-        try:   # the AL duty lists the bot kept before (Wolfpack Wednesday / IP Tour / IP Pickup) move in
+        try:
             _alt["duties"] = None
             for d_, names in _al_duties_load().items():
                 if names and d_ in AL_WEEKLY_DUTIES:
@@ -18541,7 +16972,6 @@ def _alt_duties_format(du, name_dd) -> list:
     return out
 
 
-# ---------- the form
 def _alt_when(t: str) -> dt.datetime | None:
     for f in ("%m/%d/%Y %H:%M:%S", "%m/%d/%Y %H:%M", "%m/%d/%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
         try:
@@ -18552,7 +16982,6 @@ def _alt_when(t: str) -> dt.datetime | None:
 
 
 def _alt_day(t: str) -> dt.date | None:
-    """A typed date (Meeting Date / Date columns): 12/6/2026, 12/6/26, 12/6, 2026-12-06."""
     t = (t or "").strip()
     w = _alt_when(t)
     if w:
@@ -18579,16 +17008,14 @@ def _alt_meeting(text: str) -> str | None:
 
 
 def _alt_snap(d: dt.date, meeting: str, forward: bool) -> dt.date:
-    """The meeting's day on or after (forward: an absence sent ahead) / on or before (a check-in) this date."""
     wd = ALT_MEETINGS[meeting][0]
     return d + dt.timedelta(days=(wd - d.weekday()) % 7) if forward else d - dt.timedelta(days=(d.weekday() - wd) % 7)
 
 
 def alt_form_rows() -> list:
-    """[{kind: in / out, when, meeting, name, reason, id}] from the AL attendance form."""
     g = gc_al.open_by_key(AL_FORM_SHEET_ID).worksheet(AL_FORM_TAB).get_all_values()
     head = g[0] if g else []
-    def col(title, n):   # the n-th column with that title (the form repeats Name / Meeting Pin...)
+    def col(title, n):
         hits = [i for i, h in enumerate(head) if h.strip().lower().startswith(title.lower())]
         return hits[n] if len(hits) > n else None
     first_meet, first_name = col("What meeting are you here for", 0), col("Name (Last, First)", 0)
@@ -18610,9 +17037,7 @@ def alt_form_rows() -> list:
     return out
 
 
-# ---------- the sync: Excusals rows added, Overview / Meeting Log / Lists rewritten
 def _alt_write(ws, rows: list, width: int, top: int = 3, min_rows: int = 0):
-    """Rows from `top` down (old ones below cleared) - only when they changed since the last write."""
     sig = hash(json.dumps(rows, default=str))
     if _alt["written"].get(ws.title) == sig:
         return
@@ -18629,7 +17054,6 @@ def _alt_write(ws, rows: list, width: int, top: int = 3, min_rows: int = 0):
 
 
 def alt_sync() -> list:
-    """One pass (holds _alt_lock). Returns lines for the AL log (new excusals waiting for a decision)."""
     with _alt_lock:
         notes = alt_build()
         st = alt_state()
@@ -18638,14 +17062,12 @@ def alt_sync() -> list:
         idx = _alt_index(people)
         start = dt.date.fromisoformat(st.get("start") or dt.datetime.now(TZ).date().isoformat())
         rows = alt_form_rows()
-        # Lists (the dropdowns' names)
         disp = sorted(((d["_display"], untag(d.get("Name") or "")) for d in people.values()), key=lambda x: x[0].lower())
         _alt_write(alt_ws(ALT_LI), [["Name", "Roster name"]] + [list(x) for x in disp], 2, top=0)
-        # Excusals: new 'missing' answers added at the bottom; the decisions read back
         ex = alt_ws(ALT_EX)
         eg = ex.get(f"A4:{a1(2999, len(ALT_EX_HEAD) - 1)}")
         if not any(map(any, eg)):
-            eg = []   # (an empty range reads back as [[]] - new rows go right under the header)
+            eg = []
         have_ids = {cell(eg, i, 6) for i in range(len(eg)) if cell(eg, i, 6)}
         new = []
         for x in rows:
@@ -18665,7 +17087,7 @@ def alt_sync() -> list:
                       value_input_option="USER_ENTERED")
             eg = eg + new
         told, changed = st.setdefault("told", {}), False
-        for i in range(len(eg)):   # (Discord requests: DM the decision - and again if it's changed)
+        for i in range(len(eg)):
             fid, dec = cell(eg, i, 6), cell(eg, i, 4).strip()
             if fid.startswith("discord:") and dec in ALT_EXCUSE and told.get(fid) != dec:
                 _alt["tell"].append((fid.split(":")[1], f"{'✅' if dec == 'Excused' else '❌'} Your excusal for "
@@ -18674,12 +17096,11 @@ def alt_sync() -> list:
                 told[fid], changed = dec, True
         if changed:
             alt_save_state(st)
-        excusal = {}   # (key, meeting, date) -> (decision, reason)
+        excusal = {}
         for i in range(len(eg)):
             md, meet, k = _alt_day(cell(eg, i, 0)), _alt_meeting(cell(eg, i, 1)), alt_match(cell(eg, i, 2), idx)
             if md and meet and k:
                 excusal[(k, meet, md)] = (cell(eg, i, 4).strip(), cell(eg, i, 3).strip())
-        # meetings that happened: 3+ check-ins
         came, first_seen, unmatched = {}, {}, {}
         for x in rows:
             k = alt_match(x["name"], idx)
@@ -18714,19 +17135,18 @@ def alt_sync() -> list:
                     dec, why = excusal.get((k, meet, md), (None, ""))
                     dec = None if dec is None else dec.strip().lower()
                     if dec == "excused" or (md < start and dec != "not excused"):
-                        status = "Excused"   # (every miss before the tracker started counts as excused)
+                        status = "Excused"
                         why = why or ("" if dec == "excused" else "(before the tracker - counted excused)")
                         s["exc"] += 1
                     elif dec in (None, "not excused"):
                         status = "Not excused"
                         why = why or "(no excusal form)"
                         s["unexc"] += 1
-                    else:   # (on the Excusals tab, no decision yet)
+                    else:
                         status = "Waiting"
                         s["wait"] += 1
                 log.append([f"{md.month}/{md.day}/{md.year}", meet, people[k]["_display"], status, why])
         _alt_write(alt_ws(ALT_ML), log, len(ALT_ML_HEAD))
-        # duties: the Duty Log + this week's ticks
         dl = alt_ws(ALT_DL).get(f"A4:{a1(5999, len(ALT_DL_HEAD) - 1)}")
         duty = {k: [0, 0] for k in people}
         for i in range(len(dl)):
@@ -18739,7 +17159,6 @@ def alt_sync() -> list:
                     duty[s["key"]][1] += 1
         except RuntimeError as e:
             notes.append(f"⚠️ {e}")
-        # feedback
         fg = alt_ws(ALT_FB).get(f"A4:{a1(2999, len(ALT_FB_HEAD) - 1)}")
         fb = {k: {t: 0 for t in ALT_FB_TYPES} for k in people}
         for i in range(len(fg)):
@@ -18748,14 +17167,13 @@ def alt_sync() -> list:
                 fb[k][t] += 1
             elif cell(fg, i, 1).strip():
                 unmatched.setdefault(cell(fg, i, 1).strip(), None)
-        # Overview
         order = {r: i for i, r in enumerate(AL_ROPE_ORDER)}
         pos_order = {p: i for i, p in enumerate(AL_POSITIONS)}
         ks = sorted(people, key=lambda k: (0 if people[k]["_pos"] else 1, pos_order.get(people[k]["_pos"], 99),
                                            order.get(people[k].get("Rope") or "Clear", 9), people[k]["_display"].lower()))
         ov = []
-        fixed = st.get("attendance_set", {})   # set by hand (al_tracker.json): key -> 0-1, or
-        for k in ks:                           # {"in": attended, "exc": / "unexc": / "wait": missed} (% from those)
+        fixed = st.get("attendance_set", {})
+        for k in ks:
             d, s = people[k], dict(stats[k])
             f = fixed.get(k)
             if isinstance(f, dict):
@@ -18771,8 +17189,7 @@ def alt_sync() -> list:
         now = dt.datetime.now(TZ)
         ovs = alt_ws(ALT_OV)
         _alt_write(ovs, ov, len(ALT_OV_HEAD))
-        extra = [[f"Updated {now.month}/{now.day} {clock_text(now.time())}"]]   # (the wording asked for)
-        # hand-set attendance: a note on that person's Meeting Attendance cell instead of the top line
+        extra = [[f"Updated {now.month}/{now.day} {clock_text(now.time())}"]]
         marks = [(i, "Set by hand (al_tracker.json attendance_set), not counted from the attendance form.")
                  for i, k in enumerate(ks) if k in fixed]
         if _alt["written"].get("_marks") != marks:
@@ -18792,10 +17209,9 @@ def alt_sync() -> list:
 
 
 def _alt_write_note(ws, lines: list):
-    """Row 2 of the Overview: the note + when it was updated / names that match nobody."""
     base = ("Every AL: meetings (from the attendance form), duties (the Duties tab) and feedback (the Feedback tab). "
             "Edit Duties, Excusals and Feedback - not this tab.")
-    text = base + "  " + lines[0][0]   # (only this line shows; the rest - unmatched names - is A2's note)
+    text = base + "  " + lines[0][0]
     note = "\n\n".join(x[0] for x in lines[1:])
     if _alt["written"].get("_note") != (text, note):
         ws.update(values=[[text]], range_name="A2", value_input_option="RAW")
@@ -18806,8 +17222,6 @@ def _alt_write_note(ws, lines: list):
 
 
 def alt_rollover() -> str:
-    """Monday: last week's Duties go in the Duty Log (attended / missed), the Missed ticks are cleared and the week's
-    title moves on. Returns a log line ('' = nothing to do)."""
     with _alt_lock:
         st = alt_state()
         mon = alt_monday()
@@ -18832,7 +17246,6 @@ def alt_rollover() -> str:
 
 
 def alt_expected_at(d: dict, meeting: str) -> bool:
-    """Is this AL expected at that meeting? Everyone: Sunday / Thursday; ropes: + Tuesday; officers: + Monday."""
     aud = ALT_MEETINGS[meeting][1]
     if aud == "officers":
         return bool(d.get("_pos"))
@@ -18842,7 +17255,6 @@ def alt_expected_at(d: dict, meeting: str) -> bool:
 
 
 def alt_excusal_choices(name: str) -> list:
-    """[(label, meeting, date)] - this person's meetings from 3 days ago to 2 weeks ahead, soonest first."""
     d = alt_people().get(key(untag(name)))
     if not d:
         return []
@@ -18859,7 +17271,6 @@ def alt_excusal_choices(name: str) -> list:
 
 
 def alt_request_excusal(name: str, meeting: str, day: dt.date, reason: str, uid: int) -> str:
-    """(Discord) An AL asks to be excused: a row on the Excusals tab for the Commander / Vice to decide."""
     with _alt_lock:
         people = alt_people()
         k = key(untag(name))
@@ -18885,7 +17296,6 @@ def alt_request_excusal(name: str, meeting: str, day: dt.date, reason: str, uid:
 
 
 async def alt_loop():
-    """Every 2 minutes: the AL Tracker sheet (see above). Monday: the week rolls over."""
     await asyncio.sleep(90)
     while True:
         try:
@@ -18897,10 +17307,10 @@ async def alt_loop():
             try:
                 await asyncio.to_thread(excel_mirror)
                 _xl["fails"] = 0
-            except Exception as e:   # (Excel is a copy: never stops the tracker)
+            except Exception as e:
                 _xl["fails"] += 1
                 print("AL Excel copy:", repr(e))
-                if _xl["fails"] == 30:   # (an hour)
+                if _xl["fails"] == 30:
                     await alert("The AL Master Sheet's Excel copy couldn't be updated for an hour", e)
             while _alt["tell"]:
                 uid, text = _alt["tell"].pop(0)
@@ -18910,17 +17320,13 @@ async def alt_loop():
                     print("AL excusal DM:", repr(e))
         except Exception as e:
             _alt["fails"] += 1
-            _alt["book"], _alt["ws"] = None, {}   # (a tab deleted / remade by hand: look them up again)
+            _alt["book"], _alt["ws"] = None, {}
             print("AL tracker:", repr(e))
-            if _alt["fails"] == 30:   # (an hour in a row: something a person has to fix - access, a broken tab)
+            if _alt["fails"] == 30:
                 await alert("The AL Tracker sheet couldn't be updated for an hour", e)
         await asyncio.sleep(ALT_EVERY)
 
 
-# ---- The AL Master Sheet's read-only copy in Excel (OneDrive). Every 2 minutes, after the tracker's pass,
-# each tab's values go into the Excel workbook (one Excel sheet per tab, only tabs that changed). Google stays the one
-# place to edit - an edit in Excel is overwritten. (Now: the whole .xlsx export, uploaded when something changed.) Microsoft Graph with a one-time sign-in (device code): an app
-# registered by the owner (EXCEL_CLIENT_ID in .env), the tokens kept in ms_token.json on the server (never committed).
 EXCEL_CLIENT_ID = os.getenv("EXCEL_CLIENT_ID", "").strip()
 MS_TOKEN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ms_token.json")
 MS_LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
@@ -18940,8 +17346,6 @@ def _ms_save(tok: dict):
 
 
 def excel_signin():
-    """Run once on the server (python -c 'import bot; bot.excel_signin'): prints a code to enter at
-    microsoft.com/devicelogin, then keeps the sign-in. The owner signs in - the bot never sees a password."""
     import requests
     if not EXCEL_CLIENT_ID:
         raise SystemExit("Put EXCEL_CLIENT_ID=<the app's Application (client) ID> in .env first.")
@@ -18980,12 +17384,10 @@ def _ms_token() -> str | None:
     return r.json()["access_token"]
 
 
-EXCEL_PATH = os.getenv("EXCEL_PATH", "AL Master Sheet.xlsx").strip()   # (in the signed-in account's OneDrive)
+EXCEL_PATH = os.getenv("EXCEL_PATH", "AL Master Sheet.xlsx").strip()
 
 
 def _xl_write_cells(tok: str, ranges: list):
-    """The values of every tab into the open workbook's sheets (Excel lets this through while people have it open;
-    the look from the last full upload stays)."""
     import requests
     h = {"Authorization": f"Bearer {tok}"}
     wb = f"{MS_GRAPH}/me/drive/root:/{requests.utils.quote(EXCEL_PATH)}:/workbook"
@@ -19015,18 +17417,16 @@ def _xl_write_cells(tok: str, ranges: list):
 
 
 def excel_mirror() -> list:
-    """One pass: if anything on the AL Master Sheet changed, Google's own .xlsx export of it (every tab, colors and
-    layout kept) replaces the Excel file in the signed-in OneDrive. Returns notes (empty normally)."""
     import requests
     if not EXCEL_CLIENT_ID:
         return []
     tok = _ms_token()
     if not tok:
         return []
-    alt_ws(ALT_OV)   # (fills the tab list)
-    got = alt_book().values_batch_get([f"'{t}'" for t in _alt["ws"]])   # (one read: did anything change?)
+    alt_ws(ALT_OV)
+    got = alt_book().values_batch_get([f"'{t}'" for t in _alt["ws"]])
     sigs = {}
-    for vr in got.get("valueRanges", []):   # (per tab - the Overview's 'Updated ...' line doesn't count as a change)
+    for vr in got.get("valueRanges", []):
         v = vr.get("values", [])
         sigs[vr["range"]] = hash(json.dumps(v[:1] + v[2:] if vr["range"].startswith(f"'{ALT_OV}'") or
                                             vr["range"].startswith(f"{ALT_OV}!") else v))
@@ -19040,7 +17440,7 @@ def excel_mirror() -> list:
     up = requests.put(f"{MS_GRAPH}/me/drive/root:/{requests.utils.quote(EXCEL_PATH)}:/content", data=r.content,
                       timeout=120, headers={"Authorization": f"Bearer {tok}", "Content-Type":
                                             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})
-    if up.status_code == 423:   # (open in Excel somewhere: the whole file can't be replaced - write the cells instead)
+    if up.status_code == 423:
         _xl_write_cells(tok, changed)
     elif up.status_code >= 400:
         raise RuntimeError(f"OneDrive upload: {up.status_code} {up.text[:200]}")
@@ -19050,9 +17450,6 @@ def excel_mirror() -> list:
     return []
 
 
-# ---- Drill server event reminders : posted by Drill Bot in the Drill team server on a weekly day + time, in a
-# channel, pinging @everyone / the Officer role / nobody. Text, day, time, channel and ping can be changed and each one
-# turned on or off (Drill team panel -> Event reminders, or the website). New ones start OFF.
 EVENT_REM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "event_reminders.json")
 EVENT_PINGS = {"Everyone (@everyone)": "everyone", "Officers only (Officer role)": "officers", "Nobody": "none"}
 EVENT_REM_DEFAULTS = [
@@ -19088,7 +17485,6 @@ def event_rem_label(x: dict) -> str:
 
 
 def drill_guild_side():
-    """The Drill team server as Drill Bot sees it (the server that isn't the SuperFlight one), or None."""
     c = side_clients.get("drill")
     if not c or not c.is_ready():
         return None
@@ -19097,7 +17493,6 @@ def drill_guild_side():
 
 
 def al_guild_side():
-    """The AL server as AL Bot sees it (the server it's in that isn't the SuperFlight one), or None."""
     c = side_clients.get("al")
     if not c or not c.is_ready():
         return None
@@ -19111,7 +17506,6 @@ def drill_text_channels() -> list:
 
 
 def event_rem_update(rid: str, **kw) -> str:
-    """Changes one reminder (name / day / time / channel / ping / text / on) and saves it. Returns what changed."""
     items = event_reminders()
     x = next((i for i in items if i["id"] == rid), None)
     if not x:
@@ -19155,7 +17549,7 @@ def event_rem_delete(rid: str) -> str:
     x = next((i for i in items if i["id"] == rid), None)
     if not x:
         raise RuntimeError("That reminder isn't there any more.")
-    if rid in {d["id"] for d in EVENT_REM_DEFAULTS}:   # (a built-in one is just turned off - it'd come back)
+    if rid in {d["id"] for d in EVENT_REM_DEFAULTS}:
         x["on"] = False
         save_event_reminders(items)
         return f"⚪ {x['name']} turned off (it's one of the built-in ones, so it stays in the list)."
@@ -19164,8 +17558,6 @@ def event_rem_delete(rid: str) -> str:
 
 
 async def event_reminder_loop():
-    """Every minute: an event reminder that's ON and whose day + time have come is posted once that week by Drill Bot
-    in its channel on the Drill team server, with its ping."""
     await asyncio.sleep(45)
     while True:
         try:
@@ -19182,7 +17574,7 @@ async def event_reminder_loop():
                 g = drill_guild_side()
                 ch = next((c for c in g.text_channels if c.name.lower() == x.get("channel", "").lower()), None) \
                     if g else None
-                x["last"] = now.date().isoformat()   # (once per day either way - never posted twice)
+                x["last"] = now.date().isoformat()
                 changed = True
                 if not ch:
                     await log_change(f"⚠️ Event reminder **{x['name']}** couldn't post: Drill Bot can't find "
@@ -19209,9 +17601,6 @@ async def event_reminder_loop():
 
 
 def can_manage_duties(inter, team: str = "drill") -> bool:
-    """Who runs a team's weekly duties. Drill: Superflight Admin, the Drill Recruitment Officer (the Officers table -
-    or a Discord role by that name), or the Drill Master. AL: Superflight Admin, the Pack Liaison, or the Tech Wolf
-    (al_duty_manager)."""
     if team == "al":
         try:
             return bool(al_duty_manager(inter))
@@ -19233,13 +17622,12 @@ def can_manage_duties(inter, team: str = "drill") -> bool:
     return bool(me and key(untag(offs.get(DRO) or "-")) == key(untag(me)))
 
 
-DUTY_SIGNUP_MAX = 2   # people per duty on the sign-up panel - then its button goes away; both full = message deleted
-DUTY_NO_LIMIT = {("al", "IP Pickup")}   # no limit on these - their button never goes away
-DUTY_NO_LIMIT_DRILL = []   # Drill duties with no limit (Settings -> Bot timings & limits)
+DUTY_SIGNUP_MAX = 2
+DUTY_NO_LIMIT = {("al", "IP Pickup")}
+DUTY_NO_LIMIT_DRILL = []
 
 
 def duty_cap(team: str, duty: str) -> int:
-    """How many can sign up for this duty on the sign-up panel (0 = no limit). AL: its open spots on the Duties tab."""
     if team == "al":
         return alt_duty_capacity(duty)
     return 0 if (team, duty) in DUTY_NO_LIMIT or (team == "drill" and duty in DUTY_NO_LIMIT_DRILL) else DUTY_SIGNUP_MAX
@@ -19268,13 +17656,10 @@ def signup_text(lists: dict, team: str = "drill") -> str:
 
 
 def duties_full(team: str, lists: dict) -> set:
-    """The duties with no room left (AL: reads the AL sheet - call it in a thread)."""
     return {d for d in duties_of(team) if duty_full(team, d, lists)}
 
 
 def signup_view(team: str, lists: dict, full: set):
-    """Buttons for the duties that still have room (None = all are full). full = duties_full(...), worked out in a
-    thread first (the AL check reads Google - it froze the bot when done here)."""
     open_ = [i for i, d in enumerate(duties_of(team)) if d not in full]
     if not open_:
         return None
@@ -19285,8 +17670,6 @@ def signup_view(team: str, lists: dict, full: set):
 
 
 class DutySignupButton(discord.ui.DynamicItem[discord.ui.Button], template=r"dutysign:(?P<i>\d+)(?::(?P<team>[a-z]+))?"):
-    """'Sign me up' for one weekly duty, on the sign-up panel. Keeps working after a restart. The custom_id carries the
-    team ('dutysign:0' = Drill, kept for panels posted before this; 'dutysign:0:al' = AL)."""
 
     def __init__(self, i: int, team: str = "drill"):
         d = duties_of(team)[int(i)]
@@ -19323,7 +17706,7 @@ class DutySignupButton(discord.ui.DynamicItem[discord.ui.Button], template=r"dut
         await inter.followup.send(msg, ephemeral=True)
         v = signup_view(team, lists, await asyncio.to_thread(duties_full, team, lists))
         try:
-            if v is None:   # both full: the panel's done
+            if v is None:
                 await inter.message.delete()
                 await log_change("📅 Duty sign-up panel: every duty is full, the message was taken down.\n"
                                  + signup_text(lists, team))
@@ -19334,14 +17717,12 @@ class DutySignupButton(discord.ui.DynamicItem[discord.ui.Button], template=r"dut
 
 
 async def post_duty_signup(team: str, ch) -> str:
-    """Posts the sign-up panel in a channel (as that team's bot when it can see it) - only the duties with room get a
-    button; none have room = nothing is posted. Returns a line for the reply / log."""
     lists = await asyncio.to_thread(duties_read, team)
     full_ = await asyncio.to_thread(duties_full, team, lists)
     v = signup_view(team, lists, full_)
     if v is None:
         return f"Every duty is already full. No sign-up panel posted.\n" + signup_text(lists, team)
-    sender = side_channel(DUTY_TEAMS[team]["bot"], ch.id)   # only this team's bot posts it - never a different bot
+    sender = side_channel(DUTY_TEAMS[team]["bot"], ch.id)
     if sender is None:
         return (f"⚠️ {DUTY_TEAMS[team]['name']} isn't in #{ch.name}'s server, so it can't post the sign-up panel there. "
                 "Pick a channel in a server it's in.")
@@ -19351,10 +17732,6 @@ async def post_duty_signup(team: str, ch) -> str:
             + (f" ({', '.join(full)} is already full, so it has no button)" if full else ""))
 
 
-# Sign-up sheets for one day: a team (Drill / AL) posts "who's coming on <day>?" in a channel, as its own bot.
-# A sheet has one or more slots (one thing, or every weekly duty - a button each). People press Sign me up /
-# Take me off; the message updates. Kept for a year, so who did what on which day (e.g. over Exodus) can be looked
-# up by day (Sign-ups by day - Discord and the website). Closes by itself after its day.
 DAY_SIGN_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "day_signups.json")
 DAY_SIGN_OTHER = "Something else (type it below)"
 DAY_SIGN_ALL = "All duties"
@@ -19368,7 +17745,7 @@ def day_signups() -> dict:
             d = json.load(fh)
     except Exception:
         return {}
-    for x in d.values():   # (the first sheets had one list: "names")
+    for x in d.values():
         if "slots" not in x:
             x["slots"] = {x.get("title", "?"): x.pop("names", [])}
     return d
@@ -19386,7 +17763,6 @@ def day_sign_closed(x: dict) -> bool:
 
 
 def slot_cap(x: dict, s: str) -> int:
-    """A day sheet's limit for one slot (0 = none): its own (caps), else the sheet's spots."""
     caps = x.get("caps") or {}
     return int(caps[s]) if s in caps else int(x.get("spots") or 0)
 
@@ -19429,7 +17805,6 @@ def day_sign_view(x: dict):
 
 
 def parse_sign_day(day_text: str):
-    """'12/6', '12/6/2026' or a weekday ('Saturday' = the next one, today counts) -> a date. RuntimeError if not."""
     t = (day_text or "").strip()
     today = dt.datetime.now(TZ).date()
     d = parse_day(t)
@@ -19445,8 +17820,6 @@ def parse_sign_day(day_text: str):
 
 
 def day_sign_new(team: str, what: str, other: str, day_text: str, spots_text: str, note: str) -> dict:
-    """Checks the answers and makes the sheet (not saved until it's posted). RuntimeError = what's wrong.
-    what: one of the team's duties, All duties (a button each) or Something else (other = its name)."""
     if what == DAY_SIGN_ALL:
         title, slots = "Weekly duties", duties_of(team)
     elif what in duties_of(team):
@@ -19468,7 +17841,6 @@ def day_sign_new(team: str, what: str, other: str, day_text: str, spots_text: st
 
 
 async def post_day_signup(team: str, ch, x: dict) -> str:
-    """Posts a day sign-up sheet in a channel as that team's bot (never another bot). Returns a line for the log."""
     sender = side_channel(DUTY_TEAMS[team]["bot"], ch.id)
     if sender is None:
         return (f"⚠️ {DUTY_TEAMS[team]['name']} isn't in #{ch.name}'s server, so it can't post the sign-up sheet "
@@ -19483,8 +17855,6 @@ async def post_day_signup(team: str, ch, x: dict) -> str:
 
 
 def day_sign_change(sid: str, me: str, join: bool, n: int = 0) -> tuple:
-    """Signs one person up for slot n, or (join False) takes them off every slot. Returns (the sheet or None,
-    the reply)."""
     me = untag(me)
     with _day_sign_lock:
         d = day_signups()
@@ -19519,7 +17889,6 @@ def day_sign_change(sid: str, me: str, join: bool, n: int = 0) -> tuple:
 
 class DaySignupButton(discord.ui.DynamicItem[discord.ui.Button],
                       template=r"daysign:(?P<sid>[0-9a-f]{6}):(?P<act>in|out)(?P<n>\d*)"):
-    """Sign me up (for slot n) / Take me off on a day sign-up sheet. Keeps working after a restart."""
 
     def __init__(self, sid: str, act: str, n: int = 0, slot: str = ""):
         join = act == "in"
@@ -19555,11 +17924,9 @@ class DaySignupButton(discord.ui.DynamicItem[discord.ui.Button],
             print("day sign-up sheet update:", repr(e))
 
 
-# Exodus: who's STAYING over Exodus signs up on a panel AL Bot posts once in the AL server's announcements
-# channel. Allshouse gets one DM with the whole list, edited as people sign up / come off.
 EXODUS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "exodus.json")
-EXODUS_CHANNEL = int(os.getenv("EXODUS_CHANNEL", "0") or 0)   # the AL server's announcements channel (.env)
-EXODUS_TO = "Allshouse"                # gets the list (by roster name - their linked Discord)
+EXODUS_CHANNEL = int(os.getenv("EXODUS_CHANNEL", "0") or 0)
+EXODUS_TO = "Allshouse"
 _exodus_lock = threading.Lock()
 
 
@@ -19592,7 +17959,6 @@ def exodus_list_text(d: dict) -> str:
 
 
 def exodus_change(name: str, join: bool, note: str = "") -> tuple:
-    """(data, changed?) - signs this roster name up as staying (with a note) or takes them off."""
     with _exodus_lock:
         d = exodus_data()
         had = name in d["staying"]
@@ -19605,7 +17971,6 @@ def exodus_change(name: str, join: bool, note: str = "") -> tuple:
 
 
 async def exodus_tell(d: dict):
-    """Allshouse's one DM with the list: edited in place, sent the first time (or if it's gone)."""
     text = exodus_list_text(d)
     c = side_clients.get("al") or client
     if d.get("dm"):
@@ -19633,7 +17998,6 @@ def exodus_view() -> discord.ui.View:
 
 
 async def post_exodus_panel(c):
-    """Once: the panel in the AL announcements channel, as AL Bot (exodus.json remembers it was posted)."""
     d = exodus_data()
     if d.get("panel"):
         return
@@ -19649,7 +18013,6 @@ async def post_exodus_panel(c):
 
 
 class ExodusButton(discord.ui.DynamicItem[discord.ui.Button], template=r"exodus:(?P<act>in|out)"):
-    """I'm staying (a form with an optional note) / Take me off. Keeps working after a restart."""
 
     def __init__(self, act: str):
         join = act == "in"
@@ -19693,8 +18056,6 @@ class ExodusButton(discord.ui.DynamicItem[discord.ui.Button], template=r"exodus:
 
 
 def day_sign_report(team: str, upcoming_only: bool = False) -> list:
-    """Who's signed up for what, by day: [{date, label, items: [{title, slot, names}]}], newest day first (upcoming
-    days first when upcoming_only)."""
     today = dt.datetime.now(TZ).date().isoformat()
     by = {}
     for x in day_signups().values():
@@ -19734,7 +18095,6 @@ def day_sign_form(team: str) -> list:
 
 
 async def day_signup_here(i: discord.Interaction, team: str):
-    """The panel step: a form, then the sheet goes up in this channel as the team's bot."""
     if not i.channel:
         return await i.response.send_message("Use this in the channel the sheet should go in.", ephemeral=True)
     ch = i.channel
@@ -19758,8 +18118,6 @@ async def day_signup_here(i: discord.Interaction, team: str):
 
 
 async def duty_panel_here(i: discord.Interaction, team: str):
-    """Post the duty sign-up panel: asks which day first. Blank = this week's panel (the weekly duty lists, as
-    before); a day = a sign-up sheet for that day with every duty, tracked by day."""
     if not i.channel:
         return await i.response.send_message("Use this in the channel the panel should go in.", ephemeral=True)
     ch = i.channel
@@ -19788,20 +18146,11 @@ async def duty_panel_here(i: discord.Interaction, team: str):
               placeholder="e.g. Meet at 0800 at the front desk")], done, DUTY_TEAMS[team]["cmd"] + " duty panel"))
 
 
-# ---- FLAG DETAIL (Drill team). Not weekly: an officer posts it for a week when there is one, and it runs
-# Mon-Fri. Each day has two ceremonies: Reveille (F, H, HA, OIC + 15 Road Guards) and Retreat (F, FA, H, HA, OIC, VC
-# + 15 Road Guards). Ropes and officers (Drill tab) are signed up for every day by default and can call out for a day
-# until the day before; prospects sign up for the days they can make. Empty spots fill themselves: prospects who
-# still need the Reveille / Retreat requirement get that ceremony's flag spots first; OIC = officers only; VC = ropes
-# or officers. Filling only ever fills EMPTY spots (and empties the spot of someone who called out) - an officer's
-# moves on the website board are never undone; someone an officer takes off a ceremony isn't put back there.
 FLAG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flag_details.json")
 FLAG_CERS = {"Reveille": ["F", "H", "HA", "OIC"], "Retreat": ["F", "FA", "H", "HA", "OIC", "VC"]}
-FLAG_RG = 15            # Road Guards per ceremony
+FLAG_RG = 15
 FLAG_RG_KEY = "RG"
 FLAG_WEB = "336superflight.com/flag"
-# Reveille 05:40, Retreat 16:30 (Central; FLAG_REVEILLE / FLAG_RETREAT in .env): the reminder DMs go out then,
-# and that ceremony locks - no more sign-ups / call-outs / auto-filling for it.
 FLAG_TIMES = {c: tuple(int(t) for t in os.getenv(f"FLAG_{c.upper()}", dflt).split(":"))
               for c, dflt in (("Reveille", "05:40"), ("Retreat", "16:30"))}
 _flag_lock = threading.Lock()
@@ -19813,7 +18162,7 @@ def flag_load() -> dict:
             d = json.load(fh)
     except Exception:
         return {}
-    for x in d.values():   # (per session now - an old whole-day call-out / sign-up counts for both)
+    for x in d.values():
         for st in x["days"].values():
             for f in ("callouts", "signups", "added"):
                 v = st.get(f)
@@ -19839,31 +18188,25 @@ def flag_today() -> str:
     return dt.datetime.now(TZ).date().isoformat()
 
 
-FLAG_FREEZE_H = 3   # (hours before a ceremony: bot-placed flag spots stop being swapped to prospects who need it)
+FLAG_FREEZE_H = 3
 
 
 def flag_cer_over(day: str, cer: str, hours: float = 0) -> bool:
-    """True once that ceremony has started (or is under `hours` away)."""
     h, m = FLAG_TIMES[cer]
     start = dt.datetime.combine(dt.date.fromisoformat(day), dt.time(h, m), tzinfo=TZ)
     return dt.datetime.now(TZ) >= start - dt.timedelta(hours=hours)
 
 
 def flag_live_cers(x: dict, day: str) -> list:
-    """The ceremonies that day that are on the flag detail and haven't started yet."""
     off = x["days"][day].get("off", [])
     return [c for c in FLAG_CERS if c not in off and not flag_cer_over(day, c)]
 
 
 def flag_cers_of(x: dict, day: str) -> list:
-    """The ceremonies that day that are on the flag detail (a week posted mid-day leaves out the one that was over)."""
     return [c for c in FLAG_CERS if c not in x["days"][day].get("off", [])]
 
 
 def flag_open(day: str, x: dict | None = None, op: str = "callout") -> bool:
-    """Call-outs (and undoing them) close at the end of the day before - unless the week was only posted that day or
-    the day before (no notice), then until the ceremony starts. Prospects can sign up / drop until the ceremony
-    starts. Either way the day needs a ceremony still to come."""
     if x is not None and not flag_live_cers(x, day):
         return False
     if day > flag_today():
@@ -19882,7 +18225,6 @@ def flag_week_label(x: dict) -> str:
 
 
 def flag_current(d: dict | None = None) -> dict | None:
-    """The flag detail week that's on now or coming up next (else the latest)."""
     d = flag_load() if d is None else d
     if not d:
         return None
@@ -19892,8 +18234,6 @@ def flag_current(d: dict | None = None) -> dict | None:
 
 
 def flag_people() -> dict:
-    """{key: {name, kind: officer / rope / prospect, need: {'Reveille', 'Retreat'} still to do}} - the Drill tab's
-    active Drill people."""
     rows, _, offs = ro_drill()
     off_keys = {key(untag(n)) for n in offs.values() if n}
     out = {}
@@ -19927,7 +18267,7 @@ def flag_new(week_text: str) -> dict:
     if mon > dt.datetime.now(TZ).date() + dt.timedelta(days=120):
         raise RuntimeError("That's more than 4 months away.")
     days = {}
-    for i in range(5):   # (posted mid-week: only the days / ceremonies still to come)
+    for i in range(5):
         dd = (mon + dt.timedelta(days=i)).isoformat()
         left = [c for c in FLAG_CERS if not flag_cer_over(dd, c)]
         if left:
@@ -19958,8 +18298,6 @@ def flag_pos_rule(pos: str) -> str:
 
 
 def flag_pool(st: dict, people: dict, cer: str) -> dict:
-    """{key: name} of everyone going to that ceremony: ropes + officers (minus call-outs), prospects who signed up,
-    and anyone an officer added."""
     out = {k: p["name"] for k, p in people.items() if p["kind"] in ("officer", "rope")}
     for n in st["signups"][cer] + st["added"][cer]:
         out.setdefault(key(untag(n)), untag(n))
@@ -19969,27 +18307,21 @@ def flag_pool(st: dict, people: dict, cer: str) -> dict:
 
 
 def flag_fill(x: dict, people: dict) -> bool:
-    """Empties the spots of people not going any more, then fills empty spots (see the top). A flag spot (F / FA / H /
-    HA) the bot filled with someone who doesn't need that ceremony goes to a prospect who does need it (they swap -
-    the other one becomes a Road Guard). Spots an officer set on the board (pinned) are never changed. True =
-    changed."""
     changed = False
-    for day, st in sorted(x["days"].items()):   # (Monday first: the week's earlier spots decide who's had one)
+    for day, st in sorted(x["days"].items()):
         if day < flag_today():
             continue
         kind = lambda k: people.get(k, {}).get("kind", "prospect")
         pinned = st.setdefault("pinned", {c: [] for c in FLAG_CERS})
         live = flag_live_cers(x, day)
         for cer, ps in FLAG_CERS.items():
-            if cer not in live:   # (not on the detail, or already started - left as it was)
+            if cer not in live:
                 continue
             pool = flag_pool(st, people, cer)
             b = st["board"][cer]
             pins = pinned.setdefault(cer, [])
             gone = {key(untag(n)) for n in st["removed"].get(cer, [])}
-            needs = lambda k: cer in people.get(k, {}).get("need", set())   # (anyone without that req done)
-            # a prospect / anyone still missing this req gets ONE spot on this ceremony a week (any earlier day;
-            # Road Guard doesn't count) - after that everyone else goes first; only if nobody else is going do they get another
+            needs = lambda k: cer in people.get(k, {}).get("need", set())
             had = {key(untag(y["board"][cer][q])) for dd, y in x["days"].items() if dd < day
                    for q in ps if y["board"][cer][q]}
             once = lambda k: k in had and (kind(k) == "prospect" or needs(k))
@@ -20003,7 +18335,7 @@ def flag_fill(x: dict, people: dict) -> bool:
                 b[FLAG_RG_KEY], changed = rg, True
             used = {key(untag(b[p])) for p in ps if b[p]} | {key(untag(n)) for n in b[FLAG_RG_KEY]}
             free = sorted((k for k in pool if k not in used and k not in gone), key=lambda k: pool[k].lower())
-            stay = {key(untag(n)) for n in st.get("rg_pinned", {}).get(cer, [])}   # (an officer made them RG)
+            stay = {key(untag(n)) for n in st.get("rg_pinned", {}).get(cer, [])}
             rgk = lambda: [key(untag(n)) for n in b[FLAG_RG_KEY] if key(untag(n)) not in stay]
 
             def rank(k, p):
@@ -20015,13 +18347,11 @@ def flag_fill(x: dict, people: dict) -> bool:
                     return 0
                 if p == "VC":
                     return 0 if kd == "rope" else 1
-                # F / FA / H / HA: anyone who still needs this ceremony's req first (prospect, rope, then
-                # officer), then everyone else (prospect, rope, then officer)
                 return (0 if needs(k) else 3) + {"prospect": 0, "rope": 1}.get(kd, 2)
 
             def from_rg(k):
                 b[FLAG_RG_KEY] = [n for n in b[FLAG_RG_KEY] if key(untag(n)) != k]
-            for p in sorted(ps, key=lambda p: (p not in ("OIC", "VC"), ps.index(p))):   # OIC / VC first
+            for p in sorted(ps, key=lambda p: (p not in ("OIC", "VC"), ps.index(p))):
                 if b[p]:
                     continue
                 cands = sorted((k for k in free + rgk() if flag_ok_for(p, kind(k))),
@@ -20034,9 +18364,7 @@ def flag_fill(x: dict, people: dict) -> bool:
                     else:
                         from_rg(k)
                     changed = True
-                elif p in ("OIC", "VC"):   # OIC = an officer, VC = a rope / officer - ALWAYS, if one is going:
-                    # last resort, a Road Guard an officer put there, then someone in a bot-placed F / FA / H / HA spot
-                    # (that spot refills below)
+                elif p in ("OIC", "VC"):
                     rgs = [key(untag(n)) for n in b[FLAG_RG_KEY] if flag_ok_for(p, kind(key(untag(n))))]
                     spots = [q for q in ps if q not in ("OIC", "VC") and q not in pins and b[q]
                              and flag_ok_for(p, kind(key(untag(b[q]))))]
@@ -20049,7 +18377,7 @@ def flag_fill(x: dict, people: dict) -> bool:
                         q = sorted(spots, key=lambda q: (needs(key(untag(b[q]))), rank(key(untag(b[q])), p)))[0]
                         b[p], b[q] = b[q], ""
                         changed = True
-            for p in ps:   # (a flag spot emptied for OIC / VC above: the next best person)
+            for p in ps:
                 if b[p] or p in ("OIC", "VC"):
                     continue
                 cands = sorted((k for k in free + rgk()), key=lambda k: (rank(k, p), k not in free))
@@ -20061,10 +18389,6 @@ def flag_fill(x: dict, people: dict) -> bool:
                     else:
                         from_rg(k)
                     changed = True
-            # prospects come first in F / FA / H / HA: one who needs this ceremony, then any prospect, then
-            # ropes, then officers. A better-ranked waiting person (not placed / a Road Guard the bot put there) takes
-            # a bot-placed spot from a worse-ranked one, who becomes a Road Guard. Never OIC / VC, pinned spots, or
-            # within FLAG_FREEZE_H of the start.
             for p in ps if not flag_cer_over(day, cer, hours=FLAG_FREEZE_H) else []:
                 if p in ("OIC", "VC") or p in pins or not b[p]:
                     continue
@@ -20082,7 +18406,7 @@ def flag_fill(x: dict, people: dict) -> bool:
                 if old in pool:
                     free.append(old)
                 changed = True
-            free.sort(key=lambda k: (kind(k) == "prospect", pool[k].lower()))   # (ropes / officers first)
+            free.sort(key=lambda k: (kind(k) == "prospect", pool[k].lower()))
             while len(b[FLAG_RG_KEY]) < FLAG_RG and free:
                 b[FLAG_RG_KEY].append(pool[free.pop(0)])
                 changed = True
@@ -20116,7 +18440,7 @@ def flag_text(x: dict) -> str:
 
 
 def flag_view(x: dict):
-    if not any(flag_live_cers(x, dd) for dd in x["days"]):   # (all over: no more buttons)
+    if not any(flag_live_cers(x, dd) for dd in x["days"]):
         return None
     v = discord.ui.View(timeout=None)
     for act in ("in", "out", "undo", "me"):
@@ -20125,7 +18449,6 @@ def flag_view(x: dict):
 
 
 def flag_slot_parse(x: dict, items) -> list:
-    """['YYYY-MM-DD|Reveille', ...] (or a bare day = every session that day) -> [(day, ceremony)]."""
     out = []
     for it in items or []:
         dd, _, cer = str(it).partition("|")
@@ -20142,7 +18465,6 @@ def flag_slot_label(dd: str, cer: str) -> str:
 
 
 def flag_my_slots(x: dict, k: str, kind: str, act: str) -> list:
-    """[(day, ceremony)] this person can sign up for / call out of / undo right now."""
     gate = "signup" if kind == "prospect" else "callout"
     lst = "signups" if kind == "prospect" else "callouts"
     out = []
@@ -20157,8 +18479,6 @@ def flag_my_slots(x: dict, k: str, kind: str, act: str) -> list:
 
 
 def flag_change(xid: str, me: str, op: str, slots: list) -> tuple:
-    """op: signup / callout / undo for one person, for some sessions (['day|Reveille', ...]; a bare day = both).
-    Returns (detail or None, the reply)."""
     people = flag_people()
     k = key(untag(me))
     p = people.get(k)
@@ -20184,7 +18504,7 @@ def flag_change(xid: str, me: str, op: str, slots: list) -> tuple:
                 if not flag_has(st, "callouts", c, k):
                     st["callouts"][c].append(untag(me))
                     done.append((dd, c))
-            else:   # undo: a rope / officer back in, a prospect off
+            else:
                 lst = "callouts" if p and p["kind"] in ("officer", "rope") else "signups"
                 if flag_has(st, lst, c, k):
                     st[lst][c] = [n for n in st[lst][c] if key(untag(n)) != k]
@@ -20219,8 +18539,6 @@ def flag_my_spots(x: dict, me: str) -> str:
 
 
 async def flag_refresh_message(x: dict):
-    """The posted Discord message shows the latest counts (and loses its buttons once the week is over); the sign-up
-    panels too."""
     await flag_refresh_panels()
     if not x or not x.get("channel") or not x.get("message"):
         return
@@ -20230,7 +18548,7 @@ async def flag_refresh_message(x: dict):
     try:
         m = await ch.fetch_message(int(x["message"]))
         await m.edit(content=flag_text(x), view=flag_view(x))
-    except discord.NotFound:   # (someone deleted the week's message: forget it - the panels still work)
+    except discord.NotFound:
         def forget():
             with _flag_lock:
                 d = flag_load()
@@ -20258,8 +18576,6 @@ async def flag_post(ch, x: dict) -> str:
 
 
 async def flag_pick_slots(inter, title: str, slots: list, then):
-    """Private: 'which day(s)?' then 'which session?' (Reveille / Retreat / Both - only what's open on those days);
-    then(interaction, ['day|Ceremony', ...])."""
     if not slots:
         return await inter.response.send_message("Nothing is open for that right now (call-outs close the night "
                                                  "before. Tell a Drill officer if something came up).",
@@ -20273,7 +18589,7 @@ async def flag_pick_slots(inter, title: str, slots: list, then):
         chosen = list(sel.values)
         avail = [(dd, c) for dd, c in slots if dd in chosen]
         cers = list(dict.fromkeys(c for _, c in avail))
-        if len(cers) == 1:   # (only one session open on those days - nothing to ask)
+        if len(cers) == 1:
             return await then(si, [f"{dd}|{c}" for dd, c in avail])
         v2 = discord.ui.View(timeout=600)
         opts = [discord.SelectOption(label=c, value=c) for c in cers] + \
@@ -20293,7 +18609,6 @@ async def flag_pick_slots(inter, title: str, slots: list, then):
 
 
 class FlagButton(discord.ui.DynamicItem[discord.ui.Button], template=r"flag:(?P<xid>[0-9a-f]{6}):(?P<act>in|out|undo|me)"):
-    """The flag detail message's buttons. Keeps working after a restart."""
     LOOK = {"in": ("Sign up (prospects)", "✅", discord.ButtonStyle.success),
             "out": ("Call out (ropes / officers)", "📴", discord.ButtonStyle.danger),
             "undo": ("Undo / take me off", "↩️", discord.ButtonStyle.secondary),
@@ -20313,8 +18628,6 @@ class FlagButton(discord.ui.DynamicItem[discord.ui.Button], template=r"flag:(?P<
 
 
 async def flag_act(inter: discord.Interaction, xid, act: str):
-    """Sign up / Call out / Undo / My spots on a flag detail week (its own message, or the panel: xid None = the
-    current week)."""
     me = await asyncio.to_thread(linked_name, inter.user.id)
     if not me:
         return await inter.response.send_message("Link your Discord to your roster name first (the Link my "
@@ -20362,8 +18675,6 @@ async def flag_act(inter: discord.Interaction, xid, act: str):
 
 
 def flag_due_reminders() -> list:
-    """[(week id, day, ceremony)] whose reminder time has come (up to 30 min late, e.g. after a restart) and that
-    haven't been sent - marked sent here."""
     out = []
     now = dt.datetime.now(TZ)
     day = now.date().isoformat()
@@ -20385,13 +18696,11 @@ def flag_due_reminders() -> list:
 
 
 def flag_cer_people(x: dict, day: str, cer: str) -> list:
-    """[(name, spot)] on that ceremony: the flag spots, then the Road Guards."""
     b = x["days"][day]["board"][cer]
     return [(b[p], p) for p in FLAG_CERS[cer] if b[p]] + [(n, "Road Guard") for n in b[FLAG_RG_KEY]]
 
 
 async def flag_send_reminder(xid: str, day: str, cer: str) -> str:
-    """DMs (from Drill Bot) everyone on that ceremony: their spot + who has the flag spots. Returns a log line."""
     x = (await asyncio.to_thread(flag_load)).get(xid)
     if not x:
         return ""
@@ -20417,7 +18726,6 @@ async def flag_send_reminder(xid: str, day: str, cer: str) -> str:
 
 
 async def flag_reminder_loop():
-    """Every 30 s: Reveille / Retreat reminders go out at FLAG_TIMES (05:40 / 16:30) to everyone on that ceremony."""
     await asyncio.sleep(45)
     while True:
         try:
@@ -20435,7 +18743,6 @@ async def flag_reminder_loop():
 
 
 async def flag_tick():
-    """Every 5 minutes: requirements / ropes change -> empty spots refill; the message's counts stay current."""
     def work():
         with _flag_lock:
             d = flag_load()
@@ -20448,7 +18755,7 @@ async def flag_tick():
                     continue
                 flag_fill(x, people)
                 now_text = flag_text(x)
-                if now_text != x.get("shown"):   # (-> its message and the panels)   # (counts changed, or a ceremony / day finished)
+                if now_text != x.get("shown"):
                     x["shown"] = now_text
                     out.append(x)
             flag_save(d)
@@ -20461,7 +18768,6 @@ async def flag_tick():
 
 
 def can_run_flag(inter) -> bool:
-    """Drill officers, Superflight Admin and the Drill Recruitment Officer: post it and change the board."""
     try:
         return has_role(inter, ADMIN_ROLE) or is_drill_officer(inter) or can_manage_duties(inter)
     except Exception:
@@ -20469,7 +18775,6 @@ def can_run_flag(inter) -> bool:
 
 
 async def flag_post_form(b: discord.Interaction, ch=None):
-    """'Which week?' form -> the flag detail sign-up (the duties) is posted in this channel by Drill Bot."""
     ch = ch or b.channel
     if not ch:
         return await b.response.send_message("Use this in the channel it should go in.", ephemeral=True)
@@ -20510,7 +18815,7 @@ def flag_board_text(x: dict | None) -> str:
 
 
 FLAG_PANELS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "flag_panels.json")
-FLAG_PANEL_REV = "4"   # (bump when the panel's buttons change: posted panels are updated once)
+FLAG_PANEL_REV = "4"
 
 
 def flag_panels_state() -> dict:
@@ -20535,7 +18840,6 @@ def flag_panels_save(panels: list, rev: str | None = None):
 
 
 def flag_panel_text() -> str:
-    """The sign-up panel: how it works + the current week's counts (kept up to date)."""
     head = ("🚩 **Flag detail sign-up**\n"
             "• **Prospects:** press **Sign up** and pick the days you can make. Still need Reveille / Retreat? You get "
             "those flag spots first.\n"
@@ -20545,13 +18849,11 @@ def flag_panel_text() -> str:
     x = flag_current()
     if not x or not any(flag_live_cers(x, dd) for dd in x["days"]):
         return head + "\n**No week is open yet**. A Drill officer presses **📣 Start a week**."
-    days = flag_text(x).split("\n")[2:]   # (the per-day counts + the website line)
+    days = flag_text(x).split("\n")[2:]
     return (head + f"\n**Week: {flag_week_label(x)}**\n" + "\n".join(days))[:1990]
 
 
 class FlagPanel(discord.ui.View):
-    """The Flag detail sign-up panel: Sign up / Call out / Undo / My spots for the current week; Drill officers can
-    start a week from it."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -20621,7 +18923,6 @@ class FlagPanel(discord.ui.View):
 
 
 async def flag_refresh_panels():
-    """Every posted sign-up panel shows the current week's counts (deleted ones are forgotten)."""
     panels = await asyncio.to_thread(flag_panels)
     if not panels:
         return
@@ -20646,8 +18947,6 @@ async def flag_refresh_panels():
 
 
 async def flag_panels_adopt(c):
-    """Once per FLAG_PANEL_REV: flag panels Drill Bot posted before get the sign-up buttons and are kept up to
-    date."""
     st = await asyncio.to_thread(flag_panels_state)
     if st.get("rev") == FLAG_PANEL_REV:
         return
@@ -20676,7 +18975,6 @@ async def flag_panels_adopt(c):
 
 
 async def post_flag_panel(ch) -> str:
-    """Drill Bot posts the Flag detail sign-up panel in a channel. Returns the line for the reply / log."""
     sender = side_channel("drill", ch.id)
     if sender is None:
         return f"⚠️ Drill Bot isn't in #{ch.name}'s server, so it can't post the flag detail panel there."
@@ -20688,7 +18986,6 @@ async def post_flag_panel(ch) -> str:
 
 
 async def flag_panel_here(i: discord.Interaction):
-    """🚩 Post the flag detail sign-up panel (in this channel)."""
     if not await asyncio.to_thread(can_run_flag, i):
         return await i.response.send_message(f"That's for Drill officers and {ADMIN_ROLE}.", ephemeral=True)
     if not i.channel:
@@ -20704,7 +19001,6 @@ async def flag_panel_here(i: discord.Interaction):
 
 
 async def flag_menu(i: discord.Interaction):
-    """🚩 Flag detail: post its panel / a week's duties here, see the board."""
     if not await asyncio.to_thread(can_run_flag, i):
         x = await asyncio.to_thread(flag_current)
         return await i.response.send_message(
@@ -20720,8 +19016,6 @@ async def flag_menu(i: discord.Interaction):
 
 
 async def duties_step(i: discord.Interaction, team: str = "drill"):
-    """A team's Weekly duties menu: which duty, what to do - then the rest. Drill writes the Drill tab; AL writes its
-    state file and runs every DM / panel through the AL bot."""
     where = DUTY_TEAMS[team]["cmd"] + " duties"
     tlog = "" if team == "drill" else f" [{DUTY_TEAMS[team]['label']}]"
 
@@ -20789,26 +19083,24 @@ async def duties_step(i: discord.Interaction, team: str = "drill"):
                 await c.followup.send(msg, ephemeral=True)
                 await log_change(f"📅 Weekly duties{tlog}: {msg}, by {c.user.display_name}")
             return await ask_confirm(b, f"Clear everyone off **{choice}**?", yes)
-        msg = await duty_notify(team, choice)   # Notify section
+        msg = await duty_notify(team, choice)
         await b.followup.send(msg, ephemeral=True)
         await log_change(f"📅 Weekly duties{tlog}: {msg}, by {b.user.display_name}")
     lists = await asyncio.to_thread(duties_read, team)
     now_ = " · ".join(f"{d}: {', '.join(n) or 'nobody'}" for d, n in lists.items())
     await ask_more(i, f"Weekly duties ({now_})"[:240], [
         ("duty", "Which duty?", duties_of(team) + [DUTY_BOTH], duties_of(team)[0]),
-        ("act", "What do you want to do?", DUTY_ACTS, DUTY_ACTS[0])], go, "Next", where)   # (flag detail is separate)
+        ("act", "What do you want to do?", DUTY_ACTS, DUTY_ACTS[0])], go, "Next", where)
 
 
 def drill_make_officer(n, v):
-    """Someone takes a Drill officer position (v['pos']). /drillteam and the website."""
     drill_set_officer(n, v["pos"])
     drill_set(n, {"Position": "Officer"})
-    roles = sync_drill_roles()   # (their roster Role, right away)
+    roles = sync_drill_roles()
     return f"🎖️ **{untag(n)}** is now **{v['pos']}** (Drill team)" + ("\n" + "\n".join(roles) if roles else "")
 
 
 def drill_clear_officer(n, v):
-    """A Drill officer off their position, back to Black Rope (retiring or not). /drillteam and the website."""
     was = drill_set_officer(n, None)
     drill_set(n, {"Position": "Black Rope"})
     retire = str(v.get("retire") or "").startswith("Retire")
@@ -20820,8 +19112,6 @@ def drill_clear_officer(n, v):
 
 
 async def drillteam_items(inter: discord.Interaction, name: str | None = None) -> dict:
-    """The /drillteam menu: {label: step}, only what this person's roles allow (the Drill team panel's buttons
-    run these same steps)."""
     me = await my_name(inter)
     officer = await asyncio.to_thread(is_drill_officer, inter)
     staff = officer or has_role(inter, *TRAINER_ROLES, ADMIN_ROLE)
@@ -20852,11 +19142,11 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
                                              ephemeral=True)
             day = _fmt_date(v.get("day") or "") or f"{today.month}/{today.day}/{today.year}"
 
-            async def submit(bi, each):   # each requirement with the officer who passed it
+            async def submit(bi, each):
                 await bi.response.defer(ephemeral=True)
                 out = []
                 for off, qs in group_by_officer(each).items():
-                    try:   # (each officer confirms theirs by DM - unless they're the one recording it)
+                    try:
                         out.append(await drill_submit(n, qs, off, day, bi.user.id, bi.user.display_name))
                     except RuntimeError as e:
                         out.append(f"⚠️ {', '.join(qs)}: {e}")
@@ -20915,7 +19205,7 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
                     msg = await asyncio.to_thread(fn, n, v)
                 await j.followup.send(msg, ephemeral=True)
                 await log_change(f"{msg}, by {j.user.display_name}", team="drill")
-                client.loop.create_task(sync_officer_roles())   # (the Discord 'Officer' role, right away)
+                client.loop.create_task(sync_officer_roles())
             await then_form(i, title, [ftext("who", "Who?", default=name, help=NAME_HELP)] + fields, done, what)
         return run
 
@@ -20930,9 +19220,9 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
         ws, d = drill_row(n)
         if not d:
             return f"**{untag(n)}** isn't on the {DRILL_TAB} tab."
-        rows, grid, _ = drill_read(ws)   # (both tables rewritten without them - the rows stay lined up)
+        rows, grid, _ = drill_read(ws)
         drill_write(ws, [x for x in rows if x["_r"] != d["_r"]], grid)
-        drill_set_officer(n, None)   # (and off the Officers table)
+        drill_set_officer(n, None)
         return f"🗑️ **{untag(n)}** removed from the {DRILL_TAB} tab (their Requirement Log rows stay)"
 
 
@@ -20958,7 +19248,6 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
         "❓ Help": help_,
     }
     async def teams_(i):
-        """Anyone: their own teams. Drill officers / Trainers / Superflight Admin: anyone's."""
         target = name if (name and staff) else me
         if not target and not staff:
             return await i.response.send_message("Link your Discord first with `/iam`.", ephemeral=True)
@@ -20987,7 +19276,7 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
             if got is None:
                 return await j.followup.send(f"**{untag(n)}** isn't on the {DRILL_TAB} tab.", ephemeral=True)
             msg = f"🛡️ **{untag(n)}**. Teams: {', '.join(picked)}"
-            synced = [x for x in await sync_team_roles([n]) if not x.startswith("No server")]   # (Discord roles too)
+            synced = [x for x in await sync_team_roles([n]) if not x.startswith("No server")]
             await j.followup.send(chr(10).join([msg] + synced), ephemeral=True)
             await log_change(f"{msg}, by {j.user.display_name}" + (chr(10) + chr(10).join(synced) if synced else ""), team="drill")
         fields = ([ftext("who", "Who?", default=target, help=NAME_HELP)] if staff else []) + [
@@ -20995,14 +19284,14 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
         if not staff:
             return await then_form(i, "My Drill teams", fields, done, "/drillteam teams")
 
-        async def team_done(j, v):   # AL + Drill, AL team or Drill team - same as the website
+        async def team_done(j, v):
             await j.response.defer(ephemeral=True)
             n = await resolve(j, v["who"])
             if not n:
                 return
             try:
                 msg, notes = await set_team(n, v["team"])
-            except (RuntimeError, SheetChanged, PermissionError) as e:   # (the sheet changed / a protected cell)
+            except (RuntimeError, SheetChanged, PermissionError) as e:
                 return await j.followup.send(f"⚠️ {e}", ephemeral=True)
             await j.followup.send(chr(10).join([msg] + notes)[:1900], ephemeral=True)
             await log_change(f"{msg}, by {j.user.display_name}" + (chr(10) + chr(10).join(notes) if notes else ""), team="drill")
@@ -21020,8 +19309,8 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
                        "/drillteam teams")
     items["🛡️ Set teams (Regulation / Freestyle / Guidon)"] = teams_
     items["🚩 Flag detail"] = flag_menu
-    master = await asyncio.to_thread(is_drill_master, inter)   # (the Drill Master: every Drill team command)
-    if master or has_role(inter, EVALUATOR_ROLE, ADMIN_ROLE, *OFFICER_ROLES):   # (Evaluators, officers, Superflight Admin)
+    master = await asyncio.to_thread(is_drill_master, inter)
+    if master or has_role(inter, EVALUATOR_ROLE, ADMIN_ROLE, *OFFICER_ROLES):
         items.update({
             "🎖️ Set an officer position": officer_form("Set a Drill officer position", [
                 fpick("pos", "Officer position", DRILL_OFFICER_POSITIONS)], drill_make_officer, "/drillteam officer", True),
@@ -21035,7 +19324,6 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
                 "/drillteam remove", True),
         })
 
-    # ---- team roles in Discord follow the sheet's teams
     async def sync_mine(i):
         if not me:
             return await i.response.send_message("Link your Discord first with `/iam`.", ephemeral=True)
@@ -21152,16 +19440,12 @@ async def drillteam_items(inter: discord.Interaction, name: str | None = None) -
     return items
 
 
-
 def team_role(g, team: str):
-    """This server's Discord role for a Drill team ('Regulation' or 'Regulation Team' ...), or None."""
     want = {team.lower(), f"{team.lower()} team", f"{team.lower()} drill team"}
     return next((r for r in g.roles if r.name.strip().lower() in want), None)
 
 
 async def sync_team_roles(names: list) -> list:
-    """Each person's Discord team roles (Regulation / Freestyle / Guidon) = their teams on the Drill Reqs tab, in
-    every server the bot is in that has those roles. Not linked / not in a server / no such roles: skipped."""
     rows, _, _ = await asyncio.to_thread(drill_read)
     by = {key(untag(d["Name"])): d for d in rows}
     ids = {key(untag(n)): i for _, i, _, n in await asyncio.to_thread(load_links) if i}
@@ -21178,7 +19462,7 @@ async def sync_team_roles(names: list) -> list:
                 continue
             m = await _member(g, uid)
             if m is None:
-                continue   # (not in this server)
+                continue
             on = {t for t in DRILL_TEAMS if str(d.get(t) or "").strip().lower() == "yes"}
             add = [r for t, r in roles.items() if t in on and r not in m.roles]
             rem = [r for t, r in roles.items() if t not in on and r in m.roles]
@@ -21200,8 +19484,6 @@ async def sync_team_roles(names: list) -> list:
 
 
 async def drill_sync_now():
-    """Someone just registered: the Drill Reqs tab gets their row now (Drill section or AL Team Roster), not at the
-    next 5-minute pass."""
     try:
         await asyncio.sleep(3)
         async with write_lock:
@@ -21212,36 +19494,27 @@ async def drill_sync_now():
         print("drill sync after register:", repr(e))
 
 
-# ======================================================================= AL team: the 'AL Reqs' tab + /alteam
-# The Airman Leader Progression Worksheet, on the SuperFlight sheet (a tab right next to Drill Reqs):
-#   A-C   OFFICERS (Officer Position | Name) - the ONE place AL officer positions are kept (Discord roles follow), and
-#         under it the REQUIREMENTS list (Phase | Requirement | Who signs off) - the Req Wolf adds / removes them
-#   E-J   REQUIREMENT LOG (newest first)
-#   L-    AL TEAM ROSTER: everyone on the AL side, grouped by rope (with a count), each requirement a column under its
-#         phase - 'Yes' = done, 'N/A' = not needed for that person (the Req Wolf), blank = still to do - plus what
-#         they're working on and what's left. Shadow / Command tick themselves when the cert is given (End an eval).
-# Editable by hand like any tab; the bot keeps it current every few minutes and right after anything is recorded.
-AL_TAB = "AL"   # (was 'AL Reqs' - renamed 11/27)
+AL_TAB = "AL"
 AL_REQ_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_reqs.json")
 AL_PEOPLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_people.json")
 AL_POSITIONS = ["AL Commander", "AL Vice Commander", "Req Wolf", "Pack Liaison", "Curator", "Tech Wolf"]
-AL_LEADERS = ("AL Commander", "AL Vice Commander", "Req Wolf")   # (also who can sign off 'leaders' requirements)
-AL_FULL = AL_LEADERS + ("Tech Wolf",)   # see / use everything AL (the Tech Wolf too - but they don't sign off as a leader)
+AL_LEADERS = ("AL Commander", "AL Vice Commander", "Req Wolf")
+AL_FULL = AL_LEADERS + ("Tech Wolf",)
 AL_PHASES = ["Clear", "Green", "Yellow", "Red"]
 AL_PHASE_COLOR = {"Clear": "999999", "Green": "6AA84F", "Yellow": "F1C232", "Red": "CC0000"}
-AL_SIGNERS = {   # who: who can sign a requirement off
+AL_SIGNERS = {
     "leaders": "AL CC / Vice / Req Wolf",
     "commanders": "AL CC / Vice only",
     "officers": "Any AL or Drill officer",
     "pack": "Pack Liaison (or CC / Vice / Req Wolf)",
     "auto": "Auto with the cert (or CC / Vice / Req Wolf)",
 }
-AL_DEFAULT_REQS = [   # (phase, requirement, who signs off) - the 81st TRG Airman Leader Progression Worksheet
+AL_DEFAULT_REQS = [
     ("Clear", "Application (AETC Form 77)", "leaders"),
     ("Clear", "ALPM Interview", "leaders"),
     ("Clear", "Open Ranks & Transitory", "leaders"),
     ("Clear", "Jodie", "officers"),
-    ("Clear", "AL Course", "leaders"),   # (+ the Req Wolf)
+    ("Clear", "AL Course", "leaders"),
     ("Green", "Bay Chief Accountability", "leaders"),
     ("Green", "Shadow", "auto"),
     ("Green", "Command", "auto"),
@@ -21268,30 +19541,28 @@ AL_DEFAULT_REQS = [   # (phase, requirement, who signs off) - the 81st TRG Airma
     ("Red", "Flight Chief Interview", "leaders"),
 ]
 AL_ROPE_ORDER = ["Red", "Yellow", "Green", "Clear"]
-ALO_C = 0                                   # A: Officers, then the Requirements list (3 columns)
-ALL_C = 4                                   # E: Requirement Log
+ALO_C = 0
+ALL_C = 4
 AL_LOG_HEADERS = ["Date", "Name", "Requirement", "Signed off by", "Logged by", "Logged at"]
-ALP_C = ALL_C + len(AL_LOG_HEADERS) + 1     # L: the people table
+ALP_C = ALL_C + len(AL_LOG_HEADERS) + 1
 AL_INFO = ["Name", "First Name", "Rank", "Status", "Phone", "Discord", "Projected Graduation", "Rope", "Working on",
-           "Left", "Still to do"]   # (the AL Team Roster that was on Drill Reqs lives here now - plus progress)
-AL_KEEP = ["First Name", "Rank", "Status", "Phone", "Projected Graduation"]   # typed / form-filled - kept as they are
+           "Left", "Still to do"]
+AL_KEEP = ["First Name", "Rank", "Status", "Phone", "Projected Graduation"]
 AL_MIGRATED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_migrated.json")
 
 
 def al_migrated() -> bool:
-    """True once the AL Team Roster section on Drill Reqs was copied into AL Reqs (then Drill Reqs drops it)."""
     return os.path.exists(AL_MIGRATED_FILE)
 
 
 def _ali(h: str) -> int:
     return ALP_C + AL_INFO.index(h)
-AL_TOP = 2                                  # row 3 = first row (row 1 = titles / phases, row 2 = headers)
-AL_REQLIST_ROW = AL_TOP + len(AL_POSITIONS) + 2   # the Requirements list's title row (under the Officers)
+AL_TOP = 2
+AL_REQLIST_ROW = AL_TOP + len(AL_POSITIONS) + 2
 _al_lock = threading.Lock()
 
 
 def al_reqs() -> list:
-    """[(phase, requirement, who)] - the requirement list (the Req Wolf can add / remove)."""
     try:
         with open(AL_REQ_FILE, encoding="utf-8") as fh:
             got = [tuple(["Clear" if x[0] in ("Phase 1", "Prospect") else x[0]] + list(x[1:])) for x in json.load(fh)]
@@ -21304,7 +19575,7 @@ def al_reqs() -> list:
 
 def save_al_reqs(reqs: list):
     order = {p: i for i, p in enumerate(AL_PHASES)}
-    reqs = sorted(reqs, key=lambda r: order.get(r[0], 99))   # (stable: each phase keeps its own order)
+    reqs = sorted(reqs, key=lambda r: order.get(r[0], 99))
     with _save_open(AL_REQ_FILE, "w", encoding="utf-8") as fh:
         json.dump([list(r) for r in reqs], fh, indent=1)
 
@@ -21325,12 +19596,10 @@ def save_al_people_marks(d: dict):
 
 AL_OLD_TAB = "AL (moved to the AL Master Sheet)"
 _al_grid = {"g": None, "t": 0.0}
-_al_move_lock = threading.Lock()   # (not _alt_lock: the tracker's sync reads the AL tab while holding that one)
+_al_move_lock = threading.Lock()
 
 
 def al_tab():
-    """The AL tab lives on the AL Master Sheet (AL_SHEET_ID) with the tracker tabs, not on SuperFlight. The first
-    time: SuperFlight's AL tab is copied over (values + look), and the old one renamed + hidden (kept, not deleted)."""
     try:
         return alt_ws(AL_TAB), False
     except KeyError:
@@ -21338,7 +19607,7 @@ def al_tab():
     with _al_move_lock:
         try:
             _alt["ws"] = {}
-            return alt_ws(AL_TAB), False   # (another thread just moved it)
+            return alt_ws(AL_TAB), False
         except KeyError:
             return _al_tab_move()
 
@@ -21346,7 +19615,6 @@ def al_tab():
 def _al_tab_move():
     old = _find_tab(AL_TAB)
     if old:
-        # (the plain client, not the retrying one: a copy that's retried after a slow answer makes a 2nd, 3rd... copy)
         res = gc_al.open_by_key(book.id).get_worksheet_by_id(old.id).copy_to(AL_SHEET_ID)
         _alt["ws"] = {}
         ws = alt_book().get_worksheet_by_id(res["sheetId"])
@@ -21354,10 +19622,10 @@ def _al_tab_move():
             if w.title.startswith("Copy of " + AL_TAB) and w.id != ws.id:
                 alt_book().del_worksheet(w)
         ws.update_title(AL_TAB)
-        ws.update_index(1)   # (right after Overview)
+        ws.update_index(1)
         old.update_title(AL_OLD_TAB)
         try:
-            os.remove(AL_STYLE_FILE)   # (the copy has no color rules: draw the look again)
+            os.remove(AL_STYLE_FILE)
         except OSError:
             pass
         old.hide()
@@ -21373,7 +19641,6 @@ def _al_tab_move():
 
 
 def al_grid() -> list:
-    """The AL tab's values for reading only (kept 60 s; a write by the bot drops it)."""
     if _al_grid["g"] is None or time.time() - _al_grid["t"] > 60:
         _al_grid["g"], _al_grid["t"] = al_tab()[0].get_all_values(), time.time()
     return _al_grid["g"]
@@ -21384,11 +19651,10 @@ def al_wrote():
 
 
 def al_read():
-    """(ws, grid, {position: name}, {key: {field: value}}, people-table headers, created)."""
     ws, created = al_tab()
     grid = ws.get_all_values()
     _al_grid["g"], _al_grid["t"] = grid, time.time()
-    created = created or cell(grid, 1, ALP_C) != "Name"   # (an empty tab = first fill too)
+    created = created or cell(grid, 1, ALP_C) != "Name"
     officers, off_ropes = {}, {}
     for r in range(AL_TOP, AL_REQLIST_ROW):
         p = cell(grid, r, ALO_C).strip()
@@ -21414,11 +19680,10 @@ def al_read():
     return ws, grid, officers, people, heads, created
 
 
-_al_off_ropes: dict = {}   # officer key -> rope, from the Officers table's Rope column (read with the tab)
+_al_off_ropes: dict = {}
 
 
 def _rope_word(t: str) -> str:
-    """'Red' / 'red rope' / 'R' -> 'Red'; 'Clear' / 'none' / blank -> 'Clear' or ''."""
     t = (t or "").strip().lower().replace("rope", "").strip()
     for r in ("Clear", "Green", "Yellow", "Red"):
         if t in (r.lower(), r[0].lower()):
@@ -21427,7 +19692,6 @@ def _rope_word(t: str) -> str:
 
 
 def al_officer_holders(officers: dict | None = None) -> dict:
-    """{position: roster name} - filled positions on the AL Officers table."""
     if officers is None:
         officers = ro_al_officers()
     return {p: n for p, n in officers.items() if n and p in AL_POSITIONS}
@@ -21438,7 +19702,6 @@ def al_positions_of(name: str, holders: dict) -> set:
 
 
 def al_can_sign(signer: str, who: str, holders: dict, drill_offs: list) -> bool:
-    """Can this person sign off a requirement of this kind?"""
     mine = al_positions_of(signer, holders)
     lead = bool(mine & set(AL_LEADERS))
     if who == "commanders":
@@ -21447,32 +19710,28 @@ def al_can_sign(signer: str, who: str, holders: dict, drill_offs: list) -> bool:
         return lead or "Pack Liaison" in mine
     if who == "officers":
         return bool(mine) or key(untag(signer)) in {key(untag(x)) for x in drill_offs}
-    return lead   # leaders, auto
+    return lead
 
 
 def al_signers_for(req_who: str, holders: dict, drill_offs: list) -> list:
-    """The people who can sign off a requirement of this kind."""
     return [n for n in al_signer_names(holders, drill_offs) if al_can_sign(n, req_who, holders, drill_offs)]
 
 
 def al_signer_names(holders: dict, drill_offs: list) -> list:
-    """Everyone who can sign anything off: the AL officers, then the Drill officers."""
     return list(dict.fromkeys([untag(n) for p in AL_POSITIONS for n in [holders.get(p)] if n] +
                               [untag(x) for x in drill_offs]))
 
 
 BOTH_TEAMS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "both_teams.json")
-BOTH_TEAMS_START = {"cazares", "delagarza", "neumann"}   # (on both teams from the start)
+BOTH_TEAMS_START = {"cazares", "delagarza", "neumann"}
 
 
 def both_teams() -> set:
-    """Roster keys of people on BOTH teams (an officer put them there): a Drill Team Roster row on Drill Reqs (teams,
-    Drill requirements) AND a row on the AL Reqs tab."""
     try:
         with open(BOTH_TEAMS_FILE, encoding="utf-8") as fh:
             return set(json.load(fh))
     except Exception:
-        return set(BOTH_TEAMS_START)   # (until an officer changes the list)
+        return set(BOTH_TEAMS_START)
 
 
 def save_both_teams(keys) -> None:
@@ -21484,7 +19743,6 @@ ONE_TEAM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "one_te
 
 
 def one_team() -> set:
-    """Roster keys an officer put on just ONE team ('Set someone's team') - sync_drill never moves them onto both."""
     try:
         with open(ONE_TEAM_FILE, encoding="utf-8") as fh:
             return set(json.load(fh))
@@ -21498,8 +19756,6 @@ def save_one_team(keys) -> None:
 
 
 def al_side_names() -> dict:
-    """{key: roster name} of everyone who belongs on the AL tab: the AL side of the roster (+ added by hand,
-    - removed by hand)."""
     marks = al_people_marks()
     people = roster_people(recent_all())
     both = both_teams()
@@ -21518,17 +19774,15 @@ def _al_rope(m) -> str:
 
 
 AL_OPEN = {"Clear": ["Clear", "Green"], "Green": ["Clear", "Green", "Yellow"],
-           "Yellow": ["Clear", "Green", "Yellow", "Red"], "Red": AL_PHASES}   # rope -> phases they can work on
+           "Yellow": ["Clear", "Green", "Yellow", "Red"], "Red": AL_PHASES}
 AL_NEXT_ROPE = {"Clear": "Green", "Green": "Yellow", "Yellow": "Red"}
-AL_UNLOCK = {"Yellow": "Green", "Red": "Yellow"}   # phase -> the rope it needs
+AL_UNLOCK = {"Yellow": "Green", "Red": "Yellow"}
 
 
-AL_COURSE = "AL Course"   # a Clear rope's Green requirements unlock once this is done
+AL_COURSE = "AL Course"
 
 
 def al_open_phases(rope: str, d: dict | None = None) -> list:
-    """Clear (no rope yet - Prospects, C&S) works on Clear + Green until the Green rope (Green only once their AL
-    Course is done - d = their AL row); Yellow requirements start with the Green rope, Red ones with the Yellow rope."""
     out = AL_OPEN.get(rope or "Clear", AL_OPEN["Clear"])
     if (rope or "Clear") == "Clear" and d is not None and AL_COURSE in d             and str(d.get(AL_COURSE) or "").strip().lower() not in ("yes", "n/a", "na"):
         return ["Clear"]
@@ -21536,15 +19790,12 @@ def al_open_phases(rope: str, d: dict | None = None) -> list:
 
 
 def al_active_phases(rope: str, d: dict | None, reqs: list | None = None) -> list:
-    """What a member sees and can record: only the rope they're working toward now - the first open phase with
-    something left (all open ones done: the last open one). AL officers (Req Wolf...) and Superflight Admin see every
-    phase, for anyone (they record other people's)."""
     reqs = al_reqs() if reqs is None else reqs
     open_ = al_open_phases(rope, d)
     earned = {"Green": AL_PHASES[:2], "Yellow": AL_PHASES[:3], "Red": AL_PHASES}.get(rope or "Clear", [])
     for ph in open_:
         if ph in earned and ph != open_[-1]:
-            continue   # (a rope earned = its phases are done, like the sheet's Working on)
+            continue
         if any(p == ph and str((d or {}).get(q, "")).strip().lower() not in ("yes", "n/a", "na") for p, q, _ in reqs):
             return [ph]
     return open_[-1:]
@@ -21555,8 +19806,6 @@ def al_unlock_text(phase: str) -> str:
 
 
 def al_progress(d: dict, reqs: list, rope: str = "Clear") -> tuple:
-    """(working on, [still to do in that phase]) - the first open phase with something left; everything open done =
-    'Ready for <next> rope ✓' (or 'Done ✓' with the Red rope)."""
     for ph in al_open_phases(rope, d):
         left = [q for p, q, _ in reqs if p == ph and str(d.get(q, "")).strip().lower() not in ("yes", "n/a", "na")]
         if left:
@@ -21565,13 +19814,10 @@ def al_progress(d: dict, reqs: list, rope: str = "Clear") -> tuple:
     return (f"Ready for {nxt} rope ✓" if nxt else "Done ✓"), []
 
 
-AL_STYLE_VERSION = 11   # (11: log dates Excel-friendly - 12/7) (10: redrawn - the tracker's rebuild had wiped its rules) (9: redone on the AL Master Sheet - a copied tab loses its color rules - 12/7) (7: a WEEKLY DUTIES section, right of the people block - 11/30; 8: + IP Pickup - 12/3)
+AL_STYLE_VERSION = 11
 
 
 def al_req_layout(reqs: list) -> list:
-    """The requirement columns after the info block, left to right: each rope's block starts with a Name column (the
-    person's name again - so swiping right on a phone you still see whose row it is), then its requirements.
-    [(phase, header, requirement or None for the Name column)]."""
     out = []
     for ph in AL_PHASES:
         qs = [q for p_, q, _ in reqs if p_ == ph]
@@ -21580,15 +19826,12 @@ def al_req_layout(reqs: list) -> list:
             out += [(ph, q, q) for q in qs]
     return out
 AL_STYLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_style.json")
-AL_PHASE_STYLE = {   # phase -> (title, header, band) - like the Drill Reqs sections
+AL_PHASE_STYLE = {
     "Clear": ("434343", "666666", "F3F3F3"), "Green": ("274E13", "38761D", "EDF6E9"),
     "Yellow": ("7F6000", "BF9000", "FFF8E1"), "Red": ("85200C", "CC0000", "FBEBE8")}
 
 
 def _al_format(ws, reqs: list, rows_n: int):
-    """The tab's look - the same block style as Drill Reqs: each section a bold title bar, a colored header row,
-    banded rows and a thick border; each phase its own block in its rope's color. Rope groups are dark bars, a phase
-    someone can't work on yet (their rope) is greyed out, 'Ready for ... rope' / 'Done' are green."""
     sid = ws.id
     meta = ws.spreadsheet.fetch_sheet_metadata(params={
         "fields": "sheets(properties(sheetId),conditionalFormats,merges,bandedRanges(bandedRangeId))"})
@@ -21632,7 +19875,6 @@ def _al_format(ws, reqs: list, rows_n: int):
             "textFormat": {"fontSize": 10, "fontFamily": "Arial"}}},
             "fields": "userEnteredFormat(horizontalAlignment,verticalAlignment,wrapStrategy,textFormat)"}},
     ]
-    # Officers (A-B) and the Requirements list under it (A-C)
     out += section(0, AL_REQLIST_ROW - 1, ALO_C, ALO_C + 3, "7F6000", "A98307", "FFF8E1")
     out.append({"setDataValidation": {"range": rng(AL_TOP, AL_REQLIST_ROW - 1, ALO_C + 2, ALO_C + 3), "rule": {
         "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": x} for x in ("Clear", "Green", "Yellow", "Red")]},
@@ -21645,9 +19887,7 @@ def _al_format(ws, reqs: list, rows_n: int):
                             "cell": {"userEnteredFormat": {"horizontalAlignment": "LEFT", "wrapStrategy": "CLIP",
                                                            "textFormat": {"fontSize": 9}}},
                             "fields": "userEnteredFormat(horizontalAlignment,wrapStrategy,textFormat)"}}]
-    # the Requirement Log
     out += section(0, last, ALL_C, ALL_C + len(AL_LOG_HEADERS), "37474F", "546E7A", "F4F6F7")
-    # the people: the info block, then each phase its own block
     out += section(0, last, ALP_C, ALP_C + len(AL_INFO), "1F3864", "2F4F86", "F2F5FA")
     c = ALP_C + len(AL_INFO)
     phase_cols, name_cols = {}, []
@@ -21656,7 +19896,7 @@ def _al_format(ws, reqs: list, rows_n: int):
         if not n:
             continue
         t, h, b = AL_PHASE_STYLE[ph]
-        out += section(0, last, c, c + n + 1, t, h, b)   # (its Name column, then its requirements)
+        out += section(0, last, c, c + n + 1, t, h, b)
         name_cols.append(c)
         phase_cols[ph] = (c + 1, c + n + 1)
         c += n + 1
@@ -21674,8 +19914,8 @@ def _al_format(ws, reqs: list, rows_n: int):
     rule = lambda ranges, cond, f: {"addConditionalFormatRule": {"index": 0, "rule": {
         "ranges": ranges, "booleanRule": {"condition": cond, "format": f}}}}
     formula = lambda x: {"type": "CUSTOM_FORMULA", "values": [{"userEnteredValue": x}]}
-    req_ranges = [rng(AL_TOP, last, c0, c1) for c0, c1 in phase_cols.values()]   # (the tick columns - not the Names)
-    rules = [   # (added top-down - the first one added ends up last, so the most important go last)
+    req_ranges = [rng(AL_TOP, last, c0, c1) for c0, c1 in phase_cols.values()]
+    rules = [
         rule(req_ranges, {"type": "TEXT_EQ", "values": [{"userEnteredValue": "Yes"}]},
              {"backgroundColorStyle": {"rgbColor": _rgb("B7E1CD")},
               "textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": _rgb("0B6E2E")}}}),
@@ -21689,13 +19929,13 @@ def _al_format(ws, reqs: list, rows_n: int):
              {"backgroundColorStyle": {"rgbColor": _rgb("B7E1CD")},
               "textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": _rgb("0B6E2E")}}}),
     ]
-    for ph, (c0, c1) in phase_cols.items():   # a phase their rope hasn't unlocked: greyed out
+    for ph, (c0, c1) in phase_cols.items():
         need = {"Yellow": f'OR(${R}3="Green",${R}3="Yellow",${R}3="Red")', "Red": f'OR(${R}3="Yellow",${R}3="Red")'}.get(ph)
         if need:
             rules.append(rule([rng(AL_TOP, last, c0, c1)], formula(f"=AND({person},NOT({need}))"),
                               {"backgroundColorStyle": {"rgbColor": _rgb("D9D9D9")},
                                "textFormat": {"foregroundColorStyle": {"rgbColor": _rgb("A6A6A6")}}}))
-    rules.append(rule([rng(AL_TOP, last, ALP_C, width)], formula(f'=LEFT(${N}3,1)="▸"'),   # rope group bars
+    rules.append(rule([rng(AL_TOP, last, ALP_C, width)], formula(f'=LEFT(${N}3,1)="▸"'),
                       {"backgroundColorStyle": {"rgbColor": _rgb("0B5394")},
                        "textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": WHITE}}}))
     out += rules
@@ -21706,12 +19946,11 @@ def _al_format(ws, reqs: list, rows_n: int):
     out += [{"setDataValidation": {"range": rr, "rule": {
         "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": "Yes"}, {"userEnteredValue": "N/A"}]},
         "strict": False, "showCustomUi": True}}} for rr in req_ranges]
-    out += [{"setDataValidation": {"range": rng(AL_TOP, last, nc, nc + 1)}} for nc in name_cols]   # (Names: no dropdown)
-    # the AL team's WEEKLY DUTIES, painted from the state file (just right of the people block)
+    out += [{"setDataValidation": {"range": rng(AL_TOP, last, nc, nc + 1)}} for nc in name_cols]
     dW = len(AL_PAINT_DUTIES)
-    dc0 = width + 1                     # one gap column after the people block (matches al_duty_c0)
+    dc0 = width + 1
     dlast = AL_TOP + AL_DUTY_PAINT_ROWS
-    out += section(0, dlast, dc0, dc0 + dW, "4A148C", "6A1B9A", "F3E9FB")   # purple, to stand apart from the ropes
+    out += section(0, dlast, dc0, dc0 + dW, "4A148C", "6A1B9A", "F3E9FB")
     out.append({"repeatCell": {"range": rng(AL_TOP, dlast, dc0, dc0 + dW), "cell": {"userEnteredFormat": {
         "horizontalAlignment": "CENTER", "verticalAlignment": "MIDDLE", "wrapStrategy": "CLIP",
         "textFormat": {"fontSize": 10, "fontFamily": "Arial"}}},
@@ -21722,7 +19961,7 @@ def _al_format(ws, reqs: list, rows_n: int):
         out.append({"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS", "startIndex": _dc,
             "endIndex": _dc + 1}, "properties": {"pixelSize": 150}, "fields": "pixelSize"}})
     widths = {ALO_C: 150, ALO_C + 1: 200, ALO_C + 2: 165, ALO_C + 3: 16, ALL_C: 92, ALL_C + 1: 120, ALL_C + 2: 175,
-              ALL_C + 3: 120, ALL_C + 4: 120, ALL_C + 5: 160,   # (wide enough in Excel's font too) ALP_C - 1: 16, ALP_C: 150, _ali("First Name"): 95,
+              ALL_C + 3: 120, ALL_C + 4: 120, ALL_C + 5: 160,
               _ali("Rank"): 55, _ali("Status"): 72, _ali("Phone"): 115, _ali("Discord"): 140,
               _ali("Projected Graduation"): 100, _ali("Rope"): 66, _ali("Working on"): 135, _ali("Left"): 44,
               _ali("Still to do"): 360, **{nc: 130 for nc in name_cols}}
@@ -21730,7 +19969,7 @@ def _al_format(ws, reqs: list, rows_n: int):
         out.append({"updateDimensionProperties": {"range": {"sheetId": sid, "dimension": "COLUMNS",
                                                             "startIndex": col, "endIndex": col + 1},
                                                   "properties": {"pixelSize": widths.get(col, 86)}, "fields": "pixelSize"}})
-    for col, pat in ((ALL_C, "M/D/YYYY"), (ALL_C + 5, "M/D/YYYY h:mm AM/PM")):   # (the log's dates: a format Excel reads)
+    for col, pat in ((ALL_C, "M/D/YYYY"), (ALL_C + 5, "M/D/YYYY h:mm AM/PM")):
         out.append({"repeatCell": {"range": rng(AL_TOP, last, col, col + 1), "cell": {"userEnteredFormat": {
             "numberFormat": {"type": "DATE_TIME" if "h" in pat else "DATE", "pattern": pat}}},
             "fields": "userEnteredFormat.numberFormat"}})
@@ -21758,18 +19997,15 @@ def _al_style_current(reqs: list) -> bool:
         return False
 
 
-AL_DUTY_PAINT_ROWS = 14   # name rows drawn under the WEEKLY DUTIES header (clears old names each paint)
+AL_DUTY_PAINT_ROWS = 14
 
 
 def al_duty_c0(reqs=None) -> int:
-    """First column of the WEEKLY DUTIES section on the AL tab: one gap column right of the people block."""
     reqs = al_reqs() if reqs is None else reqs
     return ALP_C + len(AL_INFO) + len(al_req_layout(reqs)) + 1
 
 
 def al_duties_paint(ws=None, reqs=None):
-    """Draw the AL team's WEEKLY DUTIES onto the AL tab (just right of the people block) from the state file. The
-    section is bot-managed - add / remove on /alteam or the website - like the rest of the AL tab."""
     reqs = al_reqs() if reqs is None else reqs
     ws = ws or al_tab()[0]
     W = len(AL_PAINT_DUTIES)
@@ -21785,22 +20021,21 @@ def al_duties_paint(ws=None, reqs=None):
 
 
 def sync_al() -> list:
-    """Keeps the AL Reqs tab current (see the top of this section). Returns notes for the log."""
     with _al_lock:
         ws, grid, officers, people, heads, created = al_read()
         reqs = al_reqs()
         notes = []
         data = recent_all()
         if len(roster_names(data)) < 10:
-            return []   # (the roster didn't read properly - change nothing)
+            return []
         roster = roster_people(data)
         certs = Certs([l for _, l in data.values()])
         names_ = roster_names(data)
-        for p, n in list(officers.items()):   # a holder taken off the roster loses the AL position
+        for p, n in list(officers.items()):
             if n and key(untag(n)) not in names_:
                 officers[p] = ""
                 notes.append(f"➖ **{untag(n)}** isn't on the roster any more: taken off **{p}** (AL Officers table)")
-        if created:   # first time: the AL Commander / Vice from the roster's Roles
+        if created:
             for p in ("AL Commander", "AL Vice Commander"):
                 who = next((m["name"] for m in roster.values() if (m["role"] or "").strip().lower() == p.lower()), "")
                 officers[p] = untag(who)
@@ -21808,18 +20043,18 @@ def sync_al() -> list:
         want_names = al_side_names()
         req_names = [q for _, q, _ in reqs]
         legacy = {}
-        if not al_migrated():   # once: the AL Team Roster section on Drill Reqs -> here (names, rank, phone...)
+        if not al_migrated():
             try:
                 legacy = {key(untag(d["Name"])): d for d in drill_read()[0] if d.get("_sec") == "AL"}
             except Exception as e:
                 print("AL move: couldn't read Drill Reqs' AL section:", repr(e))
-                return []   # (try again next time - nothing is moved until it's read)
+                return []
         users = {key(untag(n)): u for _, _i, u, n in load_links() if u}
         rows_by_rope = {r: [] for r in AL_ROPE_ORDER}
         added = []
         arch = team_archive()
         left_tab = [k for k in people if k not in want_names]
-        if left_tab:   # (not on the AL side / the roster any more: their row is kept in the archive)
+        if left_tab:
             for k in left_tab:
                 arch["al"][k] = {h: v for h, v in people[k].items() if not h.startswith("_")}
             save_team_archive(arch)
@@ -21827,7 +20062,7 @@ def sync_al() -> list:
                          + " (their info is kept and comes back if they're on the AL side again)")
         for k, nm in sorted(want_names.items(), key=lambda kv: kv[1].lower()):
             d = dict(people.get(k, {}))
-            if k not in people and k in arch["al"]:   # (back: their old row, as it was)
+            if k not in people and k in arch["al"]:
                 d = arch["al"].pop(k)
                 save_team_archive(arch)
             if k not in people:
@@ -21835,14 +20070,14 @@ def sync_al() -> list:
             m = roster.get(k)
             vals = {q: d.get(q, "") for q in req_names}
             have = certs.explicit.get(k, set())
-            for q in ("Shadow", "Command"):   # (the cert = the requirement - ticked when End an eval gives it)
+            for q in ("Shadow", "Command"):
                 if q in vals and q in have and vals[q].lower() not in ("yes", "n/a"):
                     vals[q] = "Yes"
-            rope = _al_off_ropes.get(k) or _al_rope(m)   # (an officer's rope: the Officers table's Rope column)
+            rope = _al_off_ropes.get(k) or _al_rope(m)
             if k not in _al_off_ropes and AL_ROPE_ORDER.index(d.get("Rope") if d.get("Rope") in AL_ROPE_ORDER
                                                               else "Clear") < AL_ROPE_ORDER.index(rope):
-                rope = d["Rope"]   # (never lowered by the bot: a retired officer / Drill officer's Role shows no AL rope)
-            if True:   # a rope earned = its requirements (and everything before) are done - a promotion fills them in
+                rope = d["Rope"]
+            if True:
                 done_ph = {"Green": AL_PHASES[:2], "Yellow": AL_PHASES[:3], "Red": AL_PHASES}.get(rope, [])
                 for ph, q, _ in reqs:
                     if ph in done_ph and not vals[q]:
@@ -21865,7 +20100,6 @@ def sync_al() -> list:
             table.append([f"▸ {label} · {len(rs)}"] + [""] * (len(AL_INFO) + len(al_req_layout(reqs)) - 1))
             table += rs
         heads_want = AL_INFO + [h for _, h, _ in al_req_layout(reqs)]
-        # what's there now (people block), padded to the old size so leftovers are cleared
         old_w = max(len(heads), len(heads_want))
         cur_rows = [r for r in range(AL_TOP, len(grid)) if any(cell(grid, r, ALP_C + i) for i in range(old_w))]
         n_rows = max(len(table), (cur_rows[-1] - AL_TOP + 1) if cur_rows else 0)
@@ -21877,7 +20111,7 @@ def sync_al() -> list:
             n = sum(1 for p, _, _ in reqs if p == ph)
             label = {"Clear": "CLEAR ROPE", "Green": "GREEN ROPE", "Yellow": "YELLOW ROPE  ·  needs the Green rope",
                      "Red": "RED ROPE  ·  needs the Yellow rope"}[ph]
-            phase_row += ([label] + [""] * n) if n else []   # (n requirements + its Name column)
+            phase_row += ([label] + [""] * n) if n else []
         top = [["OFFICERS", "", ""], ["Officer Position", "Name", "Rope"]]
         titles = ["AL TEAM ROSTER"] + [""] * (len(AL_INFO) - 1) + phase_row
         if [cell(grid, 0, ALP_C + i) for i in range(old_w)] != titles + [""] * (old_w - len(titles)):
@@ -21886,7 +20120,6 @@ def sync_al() -> list:
             data_up.append({"range": a1(1, ALP_C), "values": [heads_want + [""] * (old_w - len(heads_want))]})
         if block != want:
             data_up.append({"range": a1(AL_TOP, ALP_C), "values": want})
-        # the Officers table (every position, in order - names as typed) + the Requirements list under it
         off_rows = [[p, untag(officers.get(p, "") or ""),
                      (_al_off_ropes.get(key(untag(officers.get(p) or ""))) or "") if officers.get(p) else ""]
                     for p in AL_POSITIONS]
@@ -21904,12 +20137,12 @@ def sync_al() -> list:
             data_up.append({"range": a1(0, ALL_C), "values": [["REQUIREMENT LOG"] + [""] * (len(AL_LOG_HEADERS) - 1),
                                                              AL_LOG_HEADERS]})
         need_rows = AL_TOP + max(len(want), len(want_rl) + AL_REQLIST_ROW) + 20
-        need_cols = ALP_C + len(heads_want) + 2 + len(AL_PAINT_DUTIES)   # room for the WEEKLY DUTIES section on the right
+        need_cols = ALP_C + len(heads_want) + 2 + len(AL_PAINT_DUTIES)
         if ws.row_count < need_rows or ws.col_count < need_cols:
             ws.resize(rows=max(ws.row_count, need_rows), cols=max(ws.col_count, need_cols))
         if data_up:
             ws.batch_update(data_up, value_input_option="RAW")
-        if legacy and not al_migrated():   # (copied and saved - Drill Reqs can drop its AL section now)
+        if legacy and not al_migrated():
             with _save_open(AL_MIGRATED_FILE, "w", encoding="utf-8") as fh:
                 json.dump({"on": dt.datetime.now(TZ).isoformat(), "people": len(legacy)}, fh)
             notes.append(f"🔀 The AL Team Roster moved from {DRILL_TAB} into {AL_TAB} ({len(legacy)} people: "
@@ -21920,7 +20153,7 @@ def sync_al() -> list:
         if created or heads != heads_want or not _al_style_current(reqs):
             _al_format(ws, reqs, len(want))
         try:
-            al_duties_paint(ws, reqs)   # the WEEKLY DUTIES section, from the state file
+            al_duties_paint(ws, reqs)
         except Exception as e:
             print("AL weekly duties paint:", repr(e))
         if added and not created:
@@ -21929,14 +20162,11 @@ def sync_al() -> list:
 
 
 def al_row(name: str):
-    """(ws, {field: value} or None) for this person on the AL tab."""
     ws, _, _, people, _, _ = al_read()
     return ws, people.get(key(untag(name)))
 
 
 def record_al_reqs(name: str, req_list: list, signer: str, day: str, by: str, dry: bool = False) -> str:
-    """Requirements passed: 'Yes' on their row and in the Requirement Log. Checks the signer may sign each one.
-    dry=True: only the checks (raises if something's wrong) - nothing is written."""
     reqs = {q: w for _, q, w in al_reqs()}
     bad = [q for q in req_list if q not in reqs]
     if bad:
@@ -21990,12 +20220,10 @@ def al_set_needed(name: str, req: str, needed: bool) -> str:
 
 
 def al_set_info(name: str, fields: dict) -> dict | None:
-    """Writes info columns (First Name, Rank, Status, Phone, Projected Graduation) on their AL Reqs row. Returns the
-    row (updated), or None if they aren't on the tab."""
     ws, grid, officers, people, heads, _ = al_read()
     d = people.get(key(untag(name)))
     if d is None:
-        sync_al()   # (they may be new - their row first)
+        sync_al()
         ws, grid, officers, people, heads, _ = al_read()
         d = people.get(key(untag(name)))
         if d is None:
@@ -22009,7 +20237,6 @@ def al_set_info(name: str, fields: dict) -> dict | None:
 
 
 def al_card(name: str, everything: bool = True) -> str:
-    """everything=False (a member, not an AL officer / Admin): only the rope they're working toward now."""
     _, d = al_row(name)
     if d is None:
         return f"**{untag(name)}** isn't on the {AL_TAB} tab."
@@ -22034,7 +20261,6 @@ def al_card(name: str, everything: bool = True) -> str:
 
 
 def al_actor(member_or_inter) -> tuple:
-    """(roster name, {positions}) of whoever is doing something."""
     uid = getattr(getattr(member_or_inter, "user", None), "id", None) or getattr(member_or_inter, "id", None)
     me = linked_name(uid) if uid else None
     holders = al_officer_holders()
@@ -22042,21 +20268,17 @@ def al_actor(member_or_inter) -> tuple:
 
 
 def al_is_staff(inter) -> bool:
-    """AL officers (any position) and Superflight Admin: record for anyone."""
     return has_role(inter, ADMIN_ROLE) or bool(al_actor(inter)[1])
 
 
 def al_is_reqwolf(inter) -> bool:
-    """Req Wolf (and AL Commander / Vice, the Tech Wolf, Superflight Admin): people, requirements, officer positions -
-    everything AL."""
     return has_role(inter, ADMIN_ROLE) or bool(al_actor(inter)[1] & set(AL_FULL))
 
 
-AL_DUTY_POSITIONS = ("Pack Liaison", "Tech Wolf")   # who runs the AL team's weekly duties
+AL_DUTY_POSITIONS = ("Pack Liaison", "Tech Wolf")
 
 
 def al_duty_manager(inter) -> bool:
-    """Who runs AL weekly duties: the Pack Liaison or the Tech Wolf (and Superflight Admin)."""
     return has_role(inter, ADMIN_ROLE) or bool(al_actor(inter)[1] & set(AL_DUTY_POSITIONS))
 
 
@@ -22067,7 +20289,7 @@ def al_set_officer(pos: str, name: str | None, rope: str | None = None, retire: 
     r = AL_TOP + AL_POSITIONS.index(pos)
     was = officers.get(pos, "")
     if name and retire and was and key(untag(name)) == key(untag(was)):
-        name = None   # Retire with the holder's own name (the form fills it in): clear + retire, not set again
+        name = None
     if name:
         n = roster_names(recent_all()).get(key(untag(name)))
         if not n:
@@ -22075,10 +20297,10 @@ def al_set_officer(pos: str, name: str | None, rope: str | None = None, retire: 
         rp = _rope_word(rope or "") or _al_off_ropes.get(key(untag(n))) or _al_rope(roster_people(recent_all()).get(key(untag(n))))
         ws.update(values=[[pos, untag(n), rp]], range_name=a1(r, ALO_C), value_input_option="RAW")
         ro_clear()
-        set_retired(n, False)   # (an officer again - not retired)
+        set_retired(n, False)
         old_note = ""
         if retire and was and key(untag(was)) != key(untag(n)):
-            set_retired(was, True, [pos])   # (replaced and retired: the old holder can still march MID)
+            set_retired(was, True, [pos])
             old_note = f"; **{untag(was)}** retired"
         return f"🎖️ **{untag(n)}** is now **{pos}** (AL, {rp} rope){old_note}. Their Discord roles follow in a minute"
     ws.update(values=[[pos, "", ""]], range_name=a1(r, ALO_C), value_input_option="RAW")
@@ -22089,17 +20311,11 @@ def al_set_officer(pos: str, name: str | None, rope: str | None = None, retire: 
     return f"➖ **{pos}** cleared" + (f" (was {was})" if was else "")
 
 
-# ---- Discord roles for every officer position (Drill and AL) in the SuperFlight server: whoever is on the Officers
-# table (Drill Reqs / AL Reqs) has their position's role, nobody else (a new holder gets it, the old one loses it).
-# Missing roles are made. The Black Rope Guard uses the server's existing BRG role. (The drill server's own roles
-# are left alone.) Plus the 'Officer' role - see sync_officer_roles.
 POSITION_ROLE_ALIASES = {"Black Rope Guard": ("BRG", "Black Rope Guard", "Black Rope Gaurd"),
-                         BR_ADMIN: ("Black Rope Admin",)}   # (its Discord role keeps the old name)
+                         BR_ADMIN: ("Black Rope Admin",)}
 
 
 def is_admin_role(role) -> bool:
-    """The Discord SuperFlight Admin role(s): everyone who runs SuperFlight has one - never a one-person officer
-    position role, so the position sync must never give / take it (it took it off 5 admins)."""
     return role is not None and role.name.strip().lower() == ADMIN_ROLE.strip().lower()
 POSITION_ROLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "position_roles.json")
 
@@ -22121,8 +20337,6 @@ def remember_position_role(pos: str, role) -> None:
 
 
 def position_role(g, pos: str):
-    """This officer position's Discord role in the server: the one the bot remembered (by its ID - so renaming the
-    role in Discord changes nothing), else found by name (and remembered)."""
     rid = _position_role_ids().get(pos)
     role = g.get_role(int(rid)) if rid else None
     if is_admin_role(role):
@@ -22138,8 +20352,7 @@ _pos_role_warned: set = set()
 
 
 def officer_table_holders() -> dict:
-    """{position: roster name} from both Officers tables (Drill Reqs + AL Reqs)."""
-    _, _, drill_offs = drill_read()   # (a table that doesn't read = an error -> nothing is changed)
+    _, _, drill_offs = drill_read()
     out = {p: n for p, n in drill_offs.items() if n and p in DRILL_OFFICER_POSITIONS}
     out.update(al_officer_holders())
     return out
@@ -22155,14 +20368,14 @@ async def sync_officer_position_roles() -> list:
         print("officer position roles: couldn't read the Officers tables:", repr(e))
         return []
     if not holders:
-        return []   # (both tables empty = something's wrong - change nothing)
+        return []
     links = await asyncio.to_thread(load_links)
     ids = {key(untag(n)): str(i) for _, i, _, n in links if i}
     notes = []
     for pos in DRILL_OFFICER_POSITIONS + AL_POSITIONS:
         role = position_role(g, pos)
         if role is None and pos.strip().lower() == ADMIN_ROLE.strip().lower():
-            continue   # (never make another SuperFlight Admin role)
+            continue
         if role is None:
             try:
                 role = await g.create_role(name=pos, mentionable=True, reason="Officer position role (Roster Bot)")
@@ -22205,8 +20418,6 @@ def _log_stamp() -> str:
 
 
 def drill_bulk_tick(names: list, req: str, officer: str, day: str, by: str) -> dict:
-    """One Drill requirement for several people at once: every tick in one write, every log row in one insert.
-    Returns {"done": [...], "already": [...], "skipped": ["Name (why)"]}."""
     if req not in DR_REQS:
         raise RuntimeError(f"**{req}** isn't one of the Drill requirements.")
     ws = drill_tab()
@@ -22233,8 +20444,6 @@ def drill_bulk_tick(names: list, req: str, officer: str, day: str, by: str) -> d
 
 
 def al_bulk_tick(names: list, req: str, signer: str, day: str, by: str) -> dict:
-    """One AL requirement for several people at once (the signer has to be allowed to sign it; anyone whose rope
-    hasn't unlocked it, or who isn't on the AL tab, is skipped with the reason). One write, one log insert."""
     reqs = {q: (ph, w) for ph, q, w in al_reqs()}
     if req not in reqs:
         raise RuntimeError(f"**{req}** isn't on the AL requirement list.")
@@ -22280,7 +20489,6 @@ def bulk_text(req: str, who: str, out: dict) -> str:
     return "\n".join(lines)
 
 
-# ---- taking ticks back (a wrong tick, one person or several) - logged like a tick, so the history shows it
 def drill_bulk_untick(names: list, req: str, by: str) -> dict:
     if req not in DR_REQS:
         raise RuntimeError(f"**{req}** isn't one of the Drill requirements.")
@@ -22340,14 +20548,10 @@ def untick_text(req: str, out: dict) -> str:
     return "\n".join(lines)
 
 
-# ---- 'Ready for a rope': AL -> the Req Wolf is pinged in the log channel (Drill -> BRG: check_reqs_done)
 AL_READY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_ready.json")
 
 
 async def al_ready_check():
-    """Someone on the AL tab just finished everything their rope unlocked ('Ready for Yellow rope ✓') -> the log
-    channel says so and pings the Req Wolf role (once per person and rope). The first run only remembers who's
-    already ready (no ping for old news)."""
     try:
         _, _, _, people, _, _ = await asyncio.to_thread(al_read)
         now = {k: d.get("Working on", "") for k, d in people.items() if str(d.get("Working on", "")).startswith("Ready for")}
@@ -22370,7 +20574,6 @@ async def al_ready_check():
         print("AL ready check:", repr(e))
 
 
-# ---- the website's History page: the Drill + AL Requirement Logs and eval results (#evals), newest first
 _hist_cache = {"t": 0.0, "evals": []}
 
 
@@ -22387,9 +20590,8 @@ def _log_rows(tab: str, c0: int, top: int) -> list:
 HISTORY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "history_store.json")
 LOG_CHANNEL_NAME = "logs"
 _hist_store = {"loaded": False, "evals": [], "logs": [], "ev_last": 0, "log_last": 0}
-HISTORY_KEEP = 1000   # the website's History: the newest 1000 entries; saved #logs messages trimmed to the newest 1000
-#                      (saved evals are all kept - /stats counts every eval)
-EVAL_HISTORY_SHOWN = 100   # the website's History always shows at least the newest 100 evals; bot logs come last
+HISTORY_KEEP = 1000
+EVAL_HISTORY_SHOWN = 100
 _hist_lock = asyncio.Lock()
 _RANKS = r"(?:ab|amn|a1c|sra|ssgt|tsgt|msgt|mtl|sgt)\.?"
 
@@ -22400,25 +20602,23 @@ def _when(m) -> tuple:
 
 
 def _parse_eval_message(m, id_names: dict) -> dict | None:
-    """An eval result posted in #evals - the bot's write-up, or one typed by hand from the template
-    ('@person - Command (3 demerits) / - each demerit / pass or fail'). Chatter isn't an eval."""
     text = (m.content or "").strip()
     if not text:
         return None
-    full = text   # (the whole post - the website's Expand shows it; @mentions as names)
+    full = text
     for u in m.mentions:
         full = re.sub(rf"<@!?{u.id}>", "@" + (id_names.get(str(u.id)) or getattr(u, "display_name", "") or u.name), full)
     lines = [x.strip() for x in text.splitlines() if x.strip()]
     low = text.lower()
     day, at = _when(m)
-    if len(lines) >= 3 and lines[1].endswith("Evaluation"):   # the bot's own write-up
+    if len(lines) >= 3 and lines[1].endswith("Evaluation"):
         res = next((x for x in reversed(lines) if x.startswith(("Pass", "Fail", "Voided"))), "")
         ev = next((x.split(":", 1)[1].strip() for x in lines if x.lower().startswith("evaluator:")), "")
-        if not ev and not getattr(m.author, "bot", False):   # typed in the bot's format, no Evaluator line:
-            ev = getattr(m.author, "display_name", "") or m.author.name   # whoever posted it ran the eval
+        if not ev and not getattr(m.author, "bot", False):
+            ev = getattr(m.author, "display_name", "") or m.author.name
         dem = next((x for x in lines if x.endswith(("demerit", "demerits")) or x == "No demerits"), "")
         nm = lines[0]
-        for u in m.mentions:   # (a name typed as an @mention)
+        for u in m.mentions:
             nm = re.sub(rf"<@!?{u.id}>", id_names.get(str(u.id)) or getattr(u, "display_name", "") or u.name, nm)
         return {"kind": "Eval", "date": lines[2] if re.fullmatch(r"\d{1,2}/\d{1,2}/\d{2,4}", lines[2]) else day,
                 "name": nm.replace("@", "").strip(),
@@ -22432,10 +20632,10 @@ def _parse_eval_message(m, id_names: dict) -> dict | None:
     res = "void" if re.search(r"\bvoid(ed)?\b|⚪", low) else "fail" if re.search(r"\b(fail(ed)?|auto ?fail)\b|❌", low) \
         else "pass" if re.search(r"\bpass(ed)?\b|✅", low) else ""
     who = ""
-    for u in m.mentions:   # the person evaluated: an @mention -> their roster name
+    for u in m.mentions:
         who = id_names.get(str(u.id)) or getattr(u, "display_name", "") or u.name
         break
-    if not who:   # a typed name on the first line ('AB Whiting command eval', 'A1C Vargas command eval.', 'White')
+    if not who:
         first = re.sub(r"<@!?\d+>|@", "", lines[0])
         first = re.split(r"\s+-\s+|\s+(?:command|shadow)\b|[.(]", first, maxsplit=1, flags=re.I)[0]
         first = re.sub(rf"^\s*{_RANKS}\s+", "", first.strip(), flags=re.I).strip(" ,:")
@@ -22470,7 +20670,7 @@ def _history_load():
         pass
     except Exception as e:
         print(f"history file unreadable ({type(e).__name__}: {e})")
-    _hist_store["logs"] = _hist_store["logs"][-HISTORY_KEEP:]   # (older log messages aren't needed)
+    _hist_store["logs"] = _hist_store["logs"][-HISTORY_KEEP:]
     _hist_store["loaded"] = True
 
 
@@ -22480,8 +20680,6 @@ def _history_save():
 
 
 async def refresh_history():
-    """#evals (every eval result ever posted) and #logs (everything the bot logged): new messages since last time
-    are read and kept on the bot's server - the first time, the whole channels."""
     async with _hist_lock:
         await asyncio.to_thread(_history_load)
         g = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
@@ -22495,7 +20693,6 @@ async def refresh_history():
             if not ch:
                 continue
             if kind == "evals" and not _hist_store.get("reparsed_1202"):
-                # (12/2, once) evals saved with no evaluator / a bad date are read again with the fixed parser
                 for idx, e in enumerate(_hist_store["evals"]):
                     if (e.get("by") or "").strip() and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{2,4}", str(e.get("date"))):
                         continue
@@ -22562,7 +20759,6 @@ def _person_key(n: str) -> str:
 
 
 def eval_stats_text(name: str) -> str:
-    """Someone's evals: passes / fails per position, the last one, their most common demerits (the official list)."""
     _history_load()
     k = _person_key(name)
     mine = [e for e in _hist_store["evals"] if _person_key(e.get("name")) == k and e.get("result") != "void"]
@@ -22586,13 +20782,10 @@ def eval_stats_text(name: str) -> str:
     return "\n".join(lines)
 
 
-EVALUATOR_LEFT_DAYS = 60   # evaluator stats: former evaluators show for 2 months after their last eval
+EVALUATOR_LEFT_DAYS = 60
 
 
 def evaluator_stats_text() -> str:
-    """Evaluator numbers from #evals: everyone on the Evaluators list now (even with no evals yet), then
-    people still on the roster who ran evals but aren't on that list, then people who've left the roster and
-    ran an eval in the last 2 months. Voided evals don't count."""
     _history_load()
     roster = {key(untag(n)): untag(n) for n in roster_names(recent_all()).values()}
     try:
@@ -22602,8 +20795,6 @@ def evaluator_stats_text() -> str:
         current = {}
 
     def who(ev: str) -> str:
-        """The evaluator's key: a current evaluator if their name is one of the words ('A1C Smith John' ->
-        smith), else someone on the roster the same way, else the cleaned name."""
         k = _person_key(ev)
         if k in current or k in roster:
             return k
@@ -22616,7 +20807,7 @@ def evaluator_stats_text() -> str:
     by = {}
     for e in _hist_store["evals"]:
         ev = (e.get("by") or "").strip()
-        if not ev or ev.lower() == "deleted user" or e.get("result") == "void":   # (a voided eval doesn't count)
+        if not ev or ev.lower() == "deleted user" or e.get("result") == "void":
             continue
         k = who(ev)
         rec = by.setdefault(k, {"name": current.get(k) or roster.get(k) or _RANK_RX.sub("", ev).strip(), "n": 0,
@@ -22652,10 +20843,7 @@ def evaluator_stats_text() -> str:
     return "\n".join(out)
 
 
-# ---------------------------------------------------------------- rope ceremony list (#8)
 def rope_ceremony_text() -> str:
-    """Who's ready for a rope: Drill prospects with every requirement done (Interview / Retreat / Reveille can still be
-    left - like the BRG ping) -> Black Rope; AL people 'Ready for <X> rope' on AL Reqs."""
     out = ["🎖️ **Rope ceremony list**"]
     try:
         rows, _, _ = drill_read()
@@ -22694,8 +20882,6 @@ async def stats_cmd(inter: discord.Interaction, name: str | None = None, evaluat
     await inter.followup.send((await asyncio.to_thread(eval_stats_text, who))[:2000], ephemeral=True)
 
 
-# ---- AL requirements someone records for themselves: the person they say signed it off gets a DM - Yes = recorded,
-# No = the submitter is told who denied it (and it's logged). Recording as the signer yourself = straight in.
 AL_CONFIRM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_confirmations.json")
 
 
@@ -22713,9 +20899,7 @@ def _save_al_confirms(d: dict):
 
 
 async def al_submit(name: str, reqs: list, signer: str, day: str, by_uid: int, by_name: str) -> str:
-    """Someone's AL requirements, signed off by `signer`: checked, then the signer confirms by DM (unless the one
-    submitting IS the signer - then it's recorded now). Returns what to tell the submitter."""
-    await asyncio.to_thread(record_al_reqs, name, reqs, signer, day, by_name, True)   # (the checks - raises)
+    await asyncio.to_thread(record_al_reqs, name, reqs, signer, day, by_name, True)
     by_me = await asyncio.to_thread(linked_name, by_uid)
     if by_me and key(untag(by_me)) == key(untag(signer)):
         async with write_lock:
@@ -22747,7 +20931,6 @@ async def al_submit(name: str, reqs: list, signer: str, day: str, by_uid: int, b
 
 
 class AlConfirmButton(discord.ui.DynamicItem[discord.ui.Button], template=r"alok:(?P<act>y|n):(?P<cid>[0-9a-f]+)"):
-    """In the signer's DM: Yes, they completed it / No."""
 
     def __init__(self, act: str, cid: str):
         yes = act == "y"
@@ -22801,9 +20984,6 @@ class AlConfirmButton(discord.ui.DynamicItem[discord.ui.Button], template=r"alok
             print("AL confirm DM:", repr(e))
 
 
-# ---- Drill requirements, the same way : the Drill officer(s) they say passed them get a DM from Drill Bot -
-# the first Yes records it, a No tells the submitter who denied it (and it's logged). One of those officers
-# recording it themselves = straight in. (Drill officers' bulk "several people" tool records directly.)
 DRILL_CONFIRM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "drill_confirmations.json")
 
 
@@ -22821,17 +21001,13 @@ def _save_drill_confirms(d: dict):
 
 
 def _drill_record_all(name: str, reqs: list, officer: str, day: str, by: str) -> str:
-    """record_drill_req for each requirement (hold write_lock). Returns the notes."""
     return " ".join(x for x in (record_drill_req(name, q, officer, day, by) for q in reqs) if x)
 
 
 async def drill_submit(name: str, reqs: list, officer: str, day: str, by_uid: int, by_name: str) -> str:
-    """Someone's Drill requirements, passed by `officer` (one or more names, comma-separated): one of them
-    submitting = recorded now; otherwise every linked one of them gets a DM to confirm. Returns what to say."""
     officers = [o.strip() for o in str(officer).split(",") if o.strip()]
     if not officers:
         raise RuntimeError("Pick the Drill officer who passed you, nothing was saved.")
-    # one person or several (the website's "several people" tool): one confirmation covers them all
     asked = name if isinstance(name, list) else [name]
     names, skipped = [], []
     for n_ in asked:
@@ -22851,7 +21027,7 @@ async def drill_submit(name: str, reqs: list, officer: str, day: str, by_uid: in
         async with write_lock:
             note = " ".join(x for x in [await asyncio.to_thread(_drill_record_all, n_, reqs, ", ".join(officers), day,
                                                                 by_name) for n_ in names] if x)
-        client.loop.create_task(check_reqs_done())   # (all done -> BRG pinged in the log)
+        client.loop.create_task(check_reqs_done())
         msg = (f"✅ **{who_txt}**: **{', '.join(reqs)}** passed by **{', '.join(officers)}** ({day}) "
                f"{note}").strip()
         await log_change(f"🎖️ Drill requirement: {msg}, logged by {by_name}")
@@ -22894,7 +21070,6 @@ async def drill_submit(name: str, reqs: list, officer: str, day: str, by_uid: in
 
 
 class DrillConfirmButton(discord.ui.DynamicItem[discord.ui.Button], template=r"drok:(?P<act>y|n):(?P<cid>[0-9a-f]+)"):
-    """In a Drill officer's DM: Yes, they completed it / No. The first answer decides."""
 
     def __init__(self, act: str, cid: str):
         yes = act == "y"
@@ -22927,7 +21102,7 @@ class DrillConfirmButton(discord.ui.DynamicItem[discord.ui.Button], template=r"d
             try:
                 notes_, bad_ = [], []
                 async with write_lock:
-                    for n_ in c.get("names") or [c["name"]]:   # (several people: one confirmation for all of them)
+                    for n_ in c.get("names") or [c["name"]]:
                         try:
                             notes_.append(await asyncio.to_thread(
                                 _drill_record_all, n_, c["reqs"], ", ".join(c["officers"]), c["day"],
@@ -22966,13 +21141,8 @@ def flight_label(f) -> str:
     return f"{f['flight']}{' · ' + f['hall'] if f['hall'] else ''}"
 
 
-# ---- Wrong spot (v2, 11/27): the person says what's wrong (and, if they know, where they should be) and the bot fixes
-# it by itself: into an open spot, else a swap with whoever is there (both must fit), else a trainer + trainee moved
-# together. Every move is checked: certs (a trainee only next to someone certified, never two trainees), Guide = the
-# hall's Guide list or C&S, evals never touched. Nothing fits -> nobody is moved or taken off - Superflight Admin is
-# told. Spots that empty are refilled, the posted roster is redrawn and everyone moved by it gets a DM.
 WS_ANY = "Not sure - let the bot work it out"
-WS_REASONS = {   # label -> what the bot does on its own
+WS_REASONS = {
     "pos": "Wrong position (Command / Shadow / Guide)",
     "hall": "Wrong school house (I'm in the other hall)",
     "pair": "I should be with my trainer / trainee",
@@ -22987,8 +21157,6 @@ WRONG_REASONS = [WS_REASONS[k] for k in ("where", "pos", "hall", "pair", "list",
 
 
 def ws_classify(text: str, lay) -> tuple:
-    """'Something else' text -> (reason, flight, position) the bot can act on, e.g. "I'm Shadow not Command" ->
-    ('where', None, 'Shadow'); "my trainer is Kwong" -> ('pair', ...); "I'm Dolan" -> ('hall', ...)."""
     t = (text or "").lower()
     if not t.strip():
         return "other", None, None
@@ -23004,7 +21172,6 @@ def ws_classify(text: str, lay) -> tuple:
         return "pair", None, None
     if re.search(r"\b(guide list|mid list|mini mid|mega mid|mid box|on the mid|positions tab)\b", t):
         return "list", None, None
-    # "Shadow not Command" / "instead of Command": the words after not / instead of are what they're NOT
     cleaned = re.sub(r"(\bnot\b|instead of|isn'?t|wasn'?t|n'?t)\s+(a\s+|the\s+)?(command|comm|cmd|shadow|shad|guide)\b",
                      " ", t)
     fl, ps = ws_parse_where(cleaned, lay)
@@ -23022,7 +21189,6 @@ def ws_reason_key(label: str) -> str:
 
 
 def ws_parse_where(text: str, lay) -> tuple:
-    """'Bravo Shadow, Thompson' / 'charlie c' / 'guide alpha dolan' -> (flight label or None, position or None)."""
     t = " " + re.sub(r"[^a-z ]", " ", (text or "").lower()) + " "
     pos = "Guide" if " guide " in t else "Command" if re.search(r" (command|comm|cmd|c) ", t) else \
         "Shadow" if re.search(r" (shadow|shad|s) ", t) else None
@@ -23032,7 +21198,7 @@ def ws_parse_where(text: str, lay) -> tuple:
         if f" {f['flight'].strip().lower()} " in t and (not f["hall"] or f" {f['hall'].lower()} " in t):
             fl = f
             break
-    if fl is None:   # the flight name alone - only if it's one flight (no hall split) or the hall is clear
+    if fl is None:
         same = [f for f in flights if f" {f['flight'].strip().lower()} " in t]
         if len(same) == 1:
             fl = same[0]
@@ -23040,13 +21206,12 @@ def ws_parse_where(text: str, lay) -> tuple:
 
 
 class _WsBoard:
-    """Who's in every flight slot, and whether a set of moves leaves everyone in a spot they can be in."""
 
     def __init__(self, lay, certs_, positions):
         self.lay, self.certs, self.positions = lay, certs_, positions
         self.flights = board_flights(lay)
-        self.at = {}      # cell -> (flight, slot)
-        self.occ = {}     # cell -> name ('' = open)
+        self.at = {}
+        self.occ = {}
         for f in self.flights:
             for s in f["slots"]:
                 if s["pos"] in FILLABLE:
@@ -23064,13 +21229,11 @@ class _WsBoard:
         return [c for c, n in self.occ.items() if n and key(untag(n)) == k]
 
     def locked(self, c) -> bool:
-        """An eval row (or the Eval Officer's): never moved by Wrong spot."""
         n = self.occ.get(c) or ""
         _, s = self.at[c]
         return bool(eval_tag(n)) or s["pos"] not in FILLABLE
 
     def fits(self, c, occ) -> str | None:
-        """'cert' / 'training' if whoever is in cell c (in the occupancy occ) can be there, None if not."""
         who = occ.get(c) or ""
         if not who:
             return "open"
@@ -23090,7 +21253,6 @@ class _WsBoard:
         return "training" if mate_cert or not mate else None
 
     def check(self, moves: dict):
-        """moves {cell: new name}: the occupancy after them, or None if anyone touched (or their row-mate) wouldn't fit."""
         occ = dict(self.occ)
         occ.update(moves)
         touched = set(moves)
@@ -23101,8 +21263,6 @@ class _WsBoard:
         return occ
 
     def cross(self, moves: dict) -> int:
-        """How many people these moves newly put in the other hall's flights (worse, but allowed - like /autoassign).
-        Someone already marching over there who stays over there doesn't count."""
         n = 0
         for c, who in moves.items():
             m = self.lay.by_key.get(key(untag(who))) if who else None
@@ -23116,8 +21276,6 @@ class _WsBoard:
 
 
 def _ws_plans(b: "_WsBoard", m, targets: list, cur: list, tt, partner=None) -> list:
-    """Every way to get m into one of these target cells, best first: [(score, moves, kind)]. kind: 'move' / 'swap' /
-    'pair'. Trainer + trainee rows together count as one (moved as a pair when they sit side by side)."""
     me = m["name"]
     plans = []
     src = cur[0] if len(cur) == 1 else None
@@ -23134,7 +21292,7 @@ def _ws_plans(b: "_WsBoard", m, targets: list, cur: list, tt, partner=None) -> l
             tries.append(("move", mv))
         elif src and not b.locked(src):
             tries.append(("swap", {src: x, t: me}))
-        if x and not b.locked(t):   # bump: whoever is there moves to an open spot they fit (their flight first)
+        if x and not b.locked(t):
             xf = b.at[t][0]
             opens = sorted((c for c in b.at if not b.occ.get(c) and c != t and c not in cur),
                            key=lambda c: (b.at[c][0] is not xf, b.at[c][1]["pos"] != b.at[t][1]["pos"]))
@@ -23142,7 +21300,7 @@ def _ws_plans(b: "_WsBoard", m, targets: list, cur: list, tt, partner=None) -> l
                 mv = {c: "" for c in cur}
                 mv.update({t: me, o: x})
                 tries.append(("bump", mv))
-        if p_here:   # trainer + trainee side by side: they go together into the target's row pair
+        if p_here:
             tm = b.mate(t)
             if tm and tm not in (src, pc):
                 y = b.occ.get(tm) or ""
@@ -23162,13 +21320,9 @@ def _ws_plans(b: "_WsBoard", m, targets: list, cur: list, tt, partner=None) -> l
 
 def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None, pos: str | None = None,
                    reason: str = "where", details: str = "", strict: bool = False) -> dict:
-    """Fixes someone's wrong spot by itself (see above). Hold write_lock.
-    Returns {'ok': moved?, 'lines': [outcome, ...], 'moved': [(name, new spot)] other people it moved}."""
     out = {"ok": False, "lines": [], "moved": [], "ping": False}
 
     def done(line, ok=False, more=(), ping=None):
-        """ping: Superflight Admin needs to look (default: it couldn't be fixed). An answer that just explains (already
-        right / use Skip ...) doesn't ping anyone."""
         out["ok"], out["lines"] = ok, [line] + list(more)
         out["ping"] = (not ok) if ping is None else ping
         return out
@@ -23188,7 +21342,7 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
     b = _WsBoard(lay, certs_, positions)
     cur = b.cells_of(me)
     groups_now = lay.group_slots_for(me)
-    if reason in ("other", "where") and not (flight or pos) and details:   # 'Something else': read what they typed
+    if reason in ("other", "where") and not (flight or pos) and details:
         reason, flight, pos = ws_classify(details, lay)
         if reason == "other":
             return done("Couldn't tell what to change from that, a Superflight Admin has been told."
@@ -23201,7 +21355,6 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
                     "and Wrong spot doesn't move them. If you can't march, use **Skip**: the eval is sorted out "
                     "automatically (a new evaluator, or the eval is taken off).", ping=False)
 
-    # skipping / a Status: they shouldn't be slotted at all
     if reason == "skip":
         why = cant_march(m, {})
         if not why:
@@ -23216,7 +21369,7 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
     if cant_march(m, {}):
         return done(f"You're marked **{cant_march(m, {})}** on {sess}, if you can march, take that off first "
                     "(Status → I'm back / un-skip). Nothing was moved.", ping=False)
-    if reason == "cert":   # the In Training box should match their certs
+    if reason == "cert":
         fixes = {c: me for c in cur if b.at[c][1]["pos"] in OTHER}
         ch = [w for w in _ws_writes(b, fixes) if not isinstance(w[3], str)]
         have = certs_.label(me)
@@ -23226,7 +21379,7 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
         return done(f"Your In Training box already matches your certs on the sheet ({have or 'no cert yet'}). If a cert "
                     "is missing, it's added when your eval passes. Ask your trainer to put you up for one (Ready For "
                     "Eval). Nothing was changed.", ping=False)
-    if reason == "slot":   # not slotted: an open spot they fit (own hall first); off Standby if they were on it
+    if reason == "slot":
         if cur or groups_now:
             return done(f"You're already slotted ({', '.join([where(*b.at[c]) for c in cur] + [g.get('group', 'MID') for g in groups_now])})"
                         ". Nothing to change. If your spot is wrong, pick what's wrong instead.", ping=False)
@@ -23254,8 +21407,6 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
     if p_:
         partner = pname
     flights = b.flights
-    # a trainee who has the cert, put in a certified row to train someone else because there weren't enough people:
-    # they're needed there - they stay . (Skipping / a Status is handled above; the In Training box too.)
     have_ = certs_.explicit.get(key(me), set())
     if role == "trainee" or not {"Command", "Shadow"} <= have_:
         for c in cur:
@@ -23274,13 +21425,12 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
     my_hall = (m["house"] or "").lower()
 
     def order(cells, pos_first=None):
-        """Same flight first, then own hall's flights, then the rest - each front to back."""
         idx = {id(f): i for i, f in enumerate(flights)}
         return sorted(cells, key=lambda c: (id(b.at[c][0]) not in same_flight,
                                             bool(my_hall and b.at[c][0]["hall"] and b.at[c][0]["hall"].lower() != my_hall),
                                             b.at[c][1]["pos"] != pos_first if pos_first else 0, idx[id(b.at[c][0])]))
     targets, what = [], ""
-    if flight or pos:   # they said where
+    if flight or pos:
         tf = next((f for f in flights if flight_label(f) == flight), None) if flight else None
         if flight and tf is None:
             return done(f"There's no Flight {flight} on the {sess} roster, nothing was changed.")
@@ -23331,12 +21481,12 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
             if together:
                 return done(f"You're already next to {untag(partner)} ({where(*b.at[together[0]])}), nothing to change.",
                             True, ping=False)
-            plans = _ws_plans(b, m, [b.mate(c) for c in pcells if b.mate(c)], cur, tt)          # me -> next to them
-            plans += _ws_plans(b, pm, [b.mate(c) for c in cur if b.mate(c)], pcells, tt)       # them -> next to me
-            train_for = (p_ or {}).get("for") or ""   # (the position the trainee is training for - Either = both)
+            plans = _ws_plans(b, m, [b.mate(c) for c in pcells if b.mate(c)], cur, tt)
+            plans += _ws_plans(b, pm, [b.mate(c) for c in cur if b.mate(c)], pcells, tt)
+            train_for = (p_ or {}).get("for") or ""
             tpos = [train_for] if train_for in OTHER else [b.at[c][1]["pos"] for c in pcells + cur
                                                              if b.at[c][1]["pos"] in OTHER][:1] or list(OTHER)
-            for t in order([c for c, (f, s_) in b.at.items() if s_["pos"] in tpos]):         # both -> an open pair
+            for t in order([c for c, (f, s_) in b.at.items() if s_["pos"] in tpos]):
                 tm = b.mate(t)
                 if tm and not b.occ.get(t) and not b.occ.get(tm) and t < tm:
                     for a_, b_ in ((me, pm["name"]), (pm["name"], me)):
@@ -23355,7 +21505,7 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
         if not pcells:
             pm = lay.by_key.get(key(untag(partner)))
             if pm and not cant_march(pm, {}) and cur and not lay.group_slots_for(pm["name"]):
-                mc = b.mate(cur[0])   # they're free: they come next to you
+                mc = b.mate(cur[0])
                 if mc and not b.occ.get(mc) and b.check({mc: pm["name"]}) is not None:
                     safe_write(ws, lay, _ws_writes(b, {mc: pm["name"]}))
                     out["moved"].append((pm["name"], where(*b.at[mc])))
@@ -23371,7 +21521,6 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
                         "with `/roster` → Position (or the website's Positions tool). Nothing was changed.", ping=False)
         for g in gl:
             if "Guide" in g and g != GIT:
-                # not onto an open / Guide in Training spot once the roster has its 2 real Guides
                 targets += [c for c, (f, s) in b.at.items() if s["pos"] == "Guide" and
                             any(key(n) == key(me) for n in guide_names(positions, f))
                             and not (real_guides_full(lay, positions, f, s) and (not s["name"] or key(untag(
@@ -23391,7 +21540,7 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
     else:
         return done("Sent to Superflight Admin, they'll sort it out." + (f" ({details})" if details else ""))
 
-    if not cur and groups_now:   # in a MID box: moving out of it into a flight spot (an open one only)
+    if not cur and groups_now:
         plans = [(0, {t: me}, "move") for t in targets if not b.occ.get(t) and b.check({t: me}) is not None]
         if plans:
             t = next(iter(plans[0][1]))
@@ -23411,8 +21560,6 @@ def wrong_spot_fix(name: str, sess: str, dated: bool, flight: str | None = None,
 
 
 def _ws_apply(ws, lay, b: "_WsBoard", mv: dict, me: str, sess: str, dated: bool, out: dict, kind: str, partner=None):
-    """Writes a plan, refills any spot it left open, and describes it: (line, True, more lines). Everyone else it moved
-    goes in out['moved'] (they get a DM)."""
     was = {key(untag(w)): ", ".join(where(*b.at[c]) for c in b.cells_of(w)) or "not slotted"
            for w in {w for w in mv.values() if w} | {me}}
     safe_write(ws, lay, _ws_writes(b, mv))
@@ -23427,7 +21574,7 @@ def _ws_apply(ws, lay, b: "_WsBoard", mv: dict, me: str, sess: str, dated: bool,
     mine = ", ".join(now.get(key(me), []))
     others = [f"{untag(lay.by_key[k]['name'] if k in lay.by_key else k)} → {', '.join(v)}" for k, v in now.items()
               if k != key(me)]
-    if not mine and partner:   # they came to you
+    if not mine and partner:
         pk = key(untag(partner))
         line = (f"✅ **{untag(partner)}** is next to you now, in **{', '.join(now.get(pk, []))}** "
                 f"(was {was.get(pk, '?')}).")
@@ -23449,7 +21596,6 @@ def _ws_apply(ws, lay, b: "_WsBoard", mv: dict, me: str, sess: str, dated: bool,
 
 
 def _ws_pairs_together(b: "_WsBoard", occ: dict, tt) -> int:
-    """How many trainer / trainee pairs (Trainers tab) sit side by side in this occupancy."""
     where_ = {}
     for c, n in occ.items():
         if n and c in b.at:
@@ -23465,8 +21611,6 @@ def _ws_pairs_together(b: "_WsBoard", occ: dict, tt) -> int:
 
 
 def _ws_guide_kept(b: "_WsBoard", c) -> bool:
-    """Is whoever's in cell c a Guide who should stay there - in a Guide spot and on that flight's Guide list (the
-    Positions tab - whatever their school house), or the Main Guide?"""
     n = b.occ.get(c) or ""
     f, s_ = b.at[c]
     if not n or s_["pos"] != "Guide":
@@ -23476,22 +21620,18 @@ def _ws_guide_kept(b: "_WsBoard", c) -> bool:
 
 
 def _ws_strict_ok(b: "_WsBoard", mv: dict, tt) -> bool:
-    """For the automatic tidy: the moves put nobody newly in the other hall's flights, split no pair that's together
-    now (fewer pairs together = no), and never move a listed Guide / the Main Guide out of their Guide spot."""
     if b.cross(mv):
         return False
     if any(b.at[c][1]["pos"] == "Guide" and mv[c] != b.occ.get(c) for c in mv):
-        return False   # (the tidy never changes who guides)
+        return False
     after = dict(b.occ)
     after.update(mv)
     if _ws_holes(b, after) > _ws_holes(b, b.occ):
-        return False   # (never leave a trainee alone or open a certified row - the 11/29 Luna / Hotel hole)
+        return False
     return _ws_pairs_together(b, after, tt) >= _ws_pairs_together(b, b.occ, tt)
 
 
 def _ws_holes(b: "_WsBoard", occ: dict) -> int:
-    """In this occupancy: trainees with nobody certified next to them + empty certified rows in flights that are
-    marching. (The automatic tidy may never make this bigger.)"""
     groups = {}
     for c, (f, s) in b.at.items():
         if s["pos"] in OTHER:
@@ -23510,10 +21650,6 @@ def _ws_holes(b: "_WsBoard", occ: dict) -> int:
 
 
 def roster_tidy(sess: str, dated: bool) -> list:
-    """Before a roster is posted: the fixes people would ask for with 'Something wrong?', done ahead of time - In
-    Training boxes that don't match certs, trainer / trainee pairs split up (put back together), people marching in
-    the other hall when their own has room. Only moves that leave everyone valid, put nobody else in the wrong hall
-    and split no other pair. Hold write_lock. Returns lines (what it fixed)."""
     out = []
     if not roster_still_ahead(sess, dated):
         return out
@@ -23524,13 +21660,11 @@ def roster_tidy(sess: str, dated: bool) -> list:
     certs_ = Certs([l for _, l in data.values()])
     _, tt = load_trainers()
     b = _WsBoard(lay, certs_, load_positions().get(sess, {}))
-    # 1. In Training boxes = certs (evals: fix_eval_labels)
     boxes = [w for c, n in b.occ.items() if n and not eval_tag(n) and b.at[c][1]["pos"] in OTHER
              for w in _ws_writes(b, {c: n}) if not isinstance(w[3], str)]
     if boxes:
         safe_write(ws, lay, boxes)
         out.append(f"☑️ {len(boxes)} In Training box{'es' if len(boxes) != 1 else ''} set to match certs")
-    # 2. split trainer / trainee pairs -> together (not a trainee who's needed training someone else)
     asked = 0
     for p in tt.rows:
         if asked >= 8 or not p["trainee"]:
@@ -23546,7 +21680,6 @@ def roster_tidy(sess: str, dated: bool) -> list:
             data = dated_all() if dated else load_all()
             ws, lay = data[sess]
             b = _WsBoard(lay, certs_, load_positions().get(sess, {}))
-    # 3. marching in the other hall while their own hall could take them
     for c in list(b.at):
         if asked >= 14:
             break
@@ -23555,8 +21688,8 @@ def roster_tidy(sess: str, dated: bool) -> list:
         f, _ = b.at[c]
         if not m or eval_tag(n) or not f["hall"] or not m["house"] or m["house"].lower() == f["hall"].lower()                 or _ws_guide_kept(b, c):
             continue
-        _, _, partner_ = tt.pair_of(m["name"])   # (a trainer marching in their trainee's hall WITH them is there
-        mc_ = b.mate(c)                          # on purpose - the auto-assign put them there; leave them)
+        _, _, partner_ = tt.pair_of(m["name"])
+        mc_ = b.mate(c)
         if partner_ and mc_ and key(untag(b.occ.get(mc_) or "-")) == key(untag(partner_)):
             continue
         asked += 1
@@ -23571,7 +21704,6 @@ def roster_tidy(sess: str, dated: bool) -> list:
 
 
 async def tidy_before_post(sessions: list, dated: bool, why: str):
-    """Runs roster_tidy on these rosters and posts what it did in the log channel (with an Undo button)."""
     batch = {"user": 0, "what": f"roster tidy ({why})", "changes": [], "notes": [], "t": time.time()}
     tok = _undo.set(batch)
     lines = []
@@ -23595,14 +21727,11 @@ async def tidy_before_post(sessions: list, dated: bool, why: str):
 
 
 def _ws_eval_out(ws, lay, b: "_WsBoard", m, cur: list, sess: str, dated: bool, out: dict):
-    """Someone in an eval who can't march (Skipping / a Status): the evaluee -> out, their Eval Officer goes back to a
-    regular trainer (the refill does that); the Eval Officer -> out, and another free evaluator (never the evaluee's own
-    trainer; a MID box one if nobody's free) takes over - nobody: the eval is taken off and both spots refilled."""
     me = m["name"]
     c = cur[0]
     tag = eval_tag(b.occ[c])
     clear = [(x[0], x[1], b.occ[x], "") for x in cur]
-    if tag != EVAL_OFFICER:   # the evaluee
+    if tag != EVAL_OFFICER:
         safe_write(ws, lay, clear)
         refill = fill_holes(sess, dated)
         return (f"✅ Taken out of your eval ({cant_march(m, {})}), the evaluator goes back to marching normally and the "
@@ -23615,7 +21744,7 @@ def _ws_eval_out(ws, lay, b: "_WsBoard", m, cur: list, sess: str, dated: bool, o
              and not cant_march(lay.by_key[key(e)], {})]
     new = next((e for e in cands if evaluator_free(lay, e, {})), None)
     extra = []
-    if new is None:   # a MID box evaluator
+    if new is None:
         new = next((e for e in cands if lay.group_slots_for(e) and not lay.slots_for(e)), None)
         if new:
             gch, _ = group_clears(lay, new)
@@ -23635,7 +21764,6 @@ def _ws_eval_out(ws, lay, b: "_WsBoard", m, cur: list, sess: str, dated: bool, o
 
 
 def _ws_writes(b: "_WsBoard", mv: dict) -> list:
-    """Sheet changes for moves: the names, and each Command / Shadow row's In Training box (ticked = not certified)."""
     ch = []
     for c, who in mv.items():
         f, s = b.at[c]
@@ -23650,8 +21778,6 @@ def _ws_writes(b: "_WsBoard", mv: dict) -> list:
 
 
 def _ws_why_not(b: "_WsBoard", m, targets: list, what: str) -> tuple:
-    """(a short reason nothing worked, does Superflight Admin need to look?) - a rule they don't meet (Guide without
-    C&S, an eval row) is just explained; a spot they fit that's blocked some other way goes to Superflight Admin."""
     if not targets:
         return "there's no such spot on this roster", True
     have = b.certs.explicit.get(key(m["name"]), set())
@@ -23678,8 +21804,6 @@ def _fix_store() -> dict:
 
 
 def save_fix(b: dict, what: str, sessions: list, dated: bool) -> str | None:
-    """Keeps an automatic fix's cell changes (from its undo batch) so the Undo button can put them back - even after
-    a restart. Returns its id, or None if it changed nothing."""
     if not b or not b.get("changes"):
         return None
     import secrets
@@ -23694,7 +21818,6 @@ def save_fix(b: dict, what: str, sessions: list, dated: bool) -> str | None:
 
 
 def undo_fix(fid: str) -> tuple:
-    """(cells put back, [cells someone changed since - then NOTHING is changed], the fix) for the Undo button."""
     d = _fix_store()
     fx = d.get(fid)
     if not fx:
@@ -23712,8 +21835,6 @@ def undo_fix(fid: str) -> tuple:
 
 
 class FixUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fixundo:(?P<fid>[0-9a-f]+)"):
-    """Under an automatic fix in the log channel (Something wrong? / the pre-post tidy): puts every cell it changed back
-    - only if nobody changed those cells since. Superflight Admin only."""
 
     def __init__(self, fid: str):
         super().__init__(discord.ui.Button(label="Undo this fix", emoji="↩️", style=discord.ButtonStyle.secondary,
@@ -23735,7 +21856,7 @@ class FixUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fixund
                                              ephemeral=True)
         _cache["t"] = 0
         paused = ""
-        if fx and fx.get("what") == "roster self-repair":   # undone = never re-done today
+        if fx and fx.get("what") == "roster self-repair":
             tabs_ = sorted({c[0] for c in fx.get("changes", [])})
             await asyncio.to_thread(heal_pause, tabs_, "undone")
             paused = " The self-repair leaves that roster alone for the rest of the day."
@@ -23757,7 +21878,6 @@ class FixUndoButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fixund
 
 
 async def post_fix_log(text: str, fid: str | None, ping: bool = False):
-    """The log channel line for an automatic fix - with its Undo button (sent by the bot, so the button works)."""
     try:
         ch = await log_channel()
         v = None
@@ -23774,10 +21894,8 @@ async def post_fix_log(text: str, fid: str | None, ping: bool = False):
 
 async def wrong_spot_run(uid, name: str, sess: str, dated: bool, flight=None, pos=None, reason="where",
                          details: str = "", via: str = "") -> dict:
-    """Runs a Wrong spot fix and everything after it: posted roster redrawn, everyone else it moved DMed, the report
-    kept, the log channel told (Superflight Admin pinged only when it couldn't fix it) - with an Undo button."""
     batch = {"user": int(uid), "what": f"Something wrong? ({untag(name)})", "changes": [], "notes": [], "t": time.time()}
-    tok = _undo.set(batch)   # (every cell the fix - and its refill - changes: one undo step)
+    tok = _undo.set(batch)
     try:
         async with write_lock:
             res = await asyncio.to_thread(wrong_spot_fix, name, sess, dated, flight, pos, reason, details)
@@ -23818,9 +21936,6 @@ async def wrong_spot_run(uid, name: str, sess: str, dated: bool, flight=None, po
     return res
 
 
-# ---- the rope ceremony: officers list who's roped up / de-roped and by whom; the bot puts it in order - anyone who
-# ropes / de-ropes someone AND has their own change has theirs first, back to back (de-roped, then they rope the
-# next person; roped up, then they rope the next person). Stored in ceremony.json.
 CEREMONY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ceremony.json")
 CER_ROPES = ["Green", "Yellow", "Red", "Black"]
 
@@ -23839,8 +21954,6 @@ def save_ceremony(items: list):
 
 
 def person_rope(name: str) -> str:
-    """Their rope now ('Green' / 'Yellow' / 'Red' / 'Black') or '' - from the roster (an AL officer's from the AL
-    Officers table's Rope column)."""
     k = key(untag(name))
     m = roster_people(recent_all()).get(k)
     r = rope_of((m or {}).get("role") or "", (m or {}).get("name") or "") if m else None
@@ -23850,7 +21963,7 @@ def person_rope(name: str) -> str:
             r = _al_off_ropes.get(k) or None
         except Exception:
             pass
-    if not r:   # a Drill officer / Black Rope (their Role - Drill Master... - hides the rope): Black
+    if not r:
         try:
             d = next((x for x in drill_read()[0] if key(untag(x["Name"])) == k and x.get("_sec", "Drill") == "Drill"), None)
             if d and d.get("Position") in ("Black Rope", "Officer"):
@@ -23861,7 +21974,6 @@ def person_rope(name: str) -> str:
 
 
 def cer_date(v) -> str:
-    """A ceremony date from the website ('2026-12-04' or '12/4') -> ISO, or '' (none / unreadable)."""
     v = str(v or "").strip()
     if not v:
         return ""
@@ -23873,9 +21985,6 @@ def cer_date(v) -> str:
 
 
 def ceremony_order(items: list) -> list:
-    """One ceremony per date, earliest first (no date yet: last). In each, list order - except someone's own change
-    comes right before the ones they perform (and those right after it). Each entry gets 'step' (within its date),
-    'date_text', and 'warn' if the person roping has no rope then. A rope from an earlier ceremony counts later."""
     groups = {}
     for e in items:
         groups.setdefault(e.get("date") or "", []).append(e)
@@ -23903,7 +22012,7 @@ def _ceremony_order_one(items: list, has: dict) -> list:
         busy.add(e["id"])
         own = by_person.get(key(untag(e.get("by") or "-")))
         if own is not None and own is not e and own["id"] not in done and own["id"] not in busy:
-            place(own)   # (their own change first - it brings this one right after it)
+            place(own)
             if e["id"] in done:
                 busy.discard(e["id"])
                 return
@@ -23914,7 +22023,6 @@ def _ceremony_order_one(items: list, has: dict) -> list:
             place(x)
     for e in items:
         place(e)
-    # has: who has a rope at each point (starts as now; carried over from earlier ceremonies)
     for i, e in enumerate(order):
         out = dict(e, step=i + 1, warn="")
         r = e.get("by")
@@ -23926,14 +22034,13 @@ def _ceremony_order_one(items: list, has: dict) -> list:
                 out["warn"] = f"{untag(r)} has no rope at this point"
         else:
             out["warn"] = "nobody set to rope them"
-        pk = key(untag(e["person"]))   # (roped up: has one now - de-roped: still passes it on to the next person)
+        pk = key(untag(e["person"]))
         has[pk] = True if e["action"] == "rope" else has.get(pk, bool(person_rope(e["person"])))
         order[i] = out
     return order
 
 
 def ceremony_suggestions() -> list:
-    """People ready for a rope who aren't on the list yet: [{person, rope, why}]."""
     have = {key(untag(e["person"])) for e in ceremony_entries()}
     out = []
     try:
@@ -23957,7 +22064,6 @@ def ceremony_suggestions() -> list:
 
 
 async def ceremony_apply(e: dict, member) -> str:
-    """Superflight Admin's 'Done': the rope change on the roster (given / taken away)."""
     w = WebInteraction(member)
     if e["action"] == "rope":
         await addrope(w, e["person"], pick(e["rope"]))
@@ -23966,10 +22072,7 @@ async def ceremony_apply(e: dict, member) -> str:
     return "\n".join(_web_clean(x) for x in w.out) or "Done."
 
 
-
-
 async def al_sync_now():
-    """The AL Reqs tab, right away (after something was recorded / a cert was given)."""
     try:
         async with write_lock:
             notes = await asyncio.to_thread(sync_al)
@@ -23996,11 +22099,10 @@ async def alteam(inter: discord.Interaction, name: str | None = None):
 
 
 async def alteam_items(inter: discord.Interaction, name: str | None = None) -> dict:
-    """The /alteam menu: {label: step} - only what this person may do (the AL team panel's buttons run these)."""
     me = await my_name(inter)
     staff = await asyncio.to_thread(al_is_staff, inter)
     wolf = await asyncio.to_thread(al_is_reqwolf, inter)
-    duty_mgr = await asyncio.to_thread(al_duty_manager, inter)   # Pack Liaison / Tech Wolf / Admin: weekly duties
+    duty_mgr = await asyncio.to_thread(al_duty_manager, inter)
     who_default = name or me
 
     async def resolve(j, typed):
@@ -24009,14 +22111,14 @@ async def alteam_items(inter: discord.Interaction, name: str | None = None) -> d
     async def record(i):
         reqs = await asyncio.to_thread(al_reqs)
         phases = [ph for ph in AL_PHASES if any(r[0] == ph for r in reqs)]
-        if not staff and me:   # (your rope decides what you can work on - officers can pick any for anyone)
+        if not staff and me:
             _, mine = await asyncio.to_thread(al_row, me)
             phases = [ph for ph in phases if ph in al_active_phases((mine or {}).get("Rope") or "Clear", mine, reqs)]
 
         hold0 = await asyncio.to_thread(al_officer_holders)
         doffs0 = await asyncio.to_thread(drill_officers)
 
-        async def step2(b, v):   # the requirement(s) first, then who signed off EACH one
+        async def step2(b, v):
             who_kind = {q: w_ for ph, q, w_ in reqs if ph == v["phase"]}
             qs = [q for q in who_kind if al_signers_for(who_kind[q], hold0, doffs0)][:25]
             if not qs:
@@ -24041,7 +22143,7 @@ async def alteam_items(inter: discord.Interaction, name: str | None = None) -> d
                     await bi.response.defer(ephemeral=True)
                     out = []
                     for signer, qq in group_by_officer(each).items():
-                        try:   # (each signer confirms theirs by DM - unless they're the one recording it)
+                        try:
                             out.append(await al_submit(n, qq, signer, day, bi.user.id, bi.user.display_name))
                         except RuntimeError as e:
                             out.append(f"⚠️ {', '.join(qq)}: {e}")
@@ -24175,7 +22277,7 @@ async def alteam_items(inter: discord.Interaction, name: str | None = None) -> d
                 await j.followup.send(msg, ephemeral=True)
                 await log_change(f"{msg}, by {j.user.display_name}", team="al")
                 client.loop.create_task(sync_officer_roles())
-            holder = (await asyncio.to_thread(al_officer_holders)).get(v["pos"], "")   # (who has it now)
+            holder = (await asyncio.to_thread(al_officer_holders)).get(v["pos"], "")
             await then_form(b, f"{v['pos']}"[:45], [
                 ftext("who", "Who? (blank = nobody)", default=untag(holder) if holder else None, required=False,
                       help=NAME_HELP),
@@ -24201,7 +22303,7 @@ async def alteam_items(inter: discord.Interaction, name: str | None = None) -> d
                       "➕ Add a requirement to the list": req_add,
                       "🗑️ Take a requirement off the list": req_remove,
                       "🎖️ Set an AL officer position": officer_})
-    if duty_mgr:   # Pack Liaison / Tech Wolf (and the Req Wolf line / Admin above also qualify as duty managers)
+    if duty_mgr:
         items.update({"📅 Weekly duties (the AL Tracker's Duties tab)": al_duties,
                       "📣 Post the duty sign-up panel (in this channel)": al_signup_here,
                       "📆 Sign-ups by day (who's doing what)": al_by_day})
@@ -24213,8 +22315,6 @@ AL_EXCUSAL = "🙋 Ask to be excused from a meeting"
 
 
 async def al_excusal_step(i: discord.Interaction):
-    """An AL asks to miss a meeting: it goes on the AL Tracker's Excusals tab, the Commander / Vice decide there,
-    and AL Bot DMs them the decision."""
     me = await my_name(i)
     if not me:
         return await i.response.send_message("Link your Discord first (the Link my Discord button, or /iam).",
@@ -24250,7 +22350,6 @@ async def al_excusal_step(i: discord.Interaction):
 
 
 def alt_my_stats(name: str) -> str:
-    """One AL's line from the AL Tracker's Overview (what they see on the attendance panel)."""
     people = alt_people()
     k = key(untag(name))
     if k not in people:
@@ -24271,8 +22370,6 @@ def alt_my_stats(name: str) -> str:
 
 
 class AlAttendancePanel(discord.ui.View):
-    """The AL attendance panel (e.g. in the accountability channel): call out of a meeting - it goes on the AL
-    Tracker's Excusals tab for the Commander / Vice - and see your own attendance. Keeps working after a restart."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -24306,8 +22403,6 @@ class AlAttendancePanel(discord.ui.View):
 
 
 class AlPanel(discord.ui.View):
-    """The AL team panel: record requirements, see your progress - and, for AL officers / the Req Wolf, the rest of
-    /alteam. Keeps working after a restart."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -24366,7 +22461,6 @@ class AlPanel(discord.ui.View):
 
 
 async def drill_loop():
-    """Keeps the Drill Reqs tab current: a few seconds after a sheet change, and every 5 minutes anyway."""
     await asyncio.sleep(100)
     while True:
         try:
@@ -24378,8 +22472,8 @@ async def drill_loop():
                 await log_change("\n".join(notes)[:1900])
         except Exception as e:
             await alert("The Drill Reqs sync (every 5 minutes) failed", e)
-        await al_sync_now()   # (the AL Reqs tab)
-        await al_ready_check()   # (Ready for a rope -> the Req Wolf is pinged)
+        await al_sync_now()
+        await al_ready_check()
         try:
             async with write_lock:
                 tagged = await asyncio.to_thread(sync_officer_tags)
@@ -24389,19 +22483,19 @@ async def drill_loop():
         except Exception as e:
             await alert("Updating officer name tags failed", e)
         await sync_officer_roles()
-        await flag_tick()   # (flag detail: empty spots refill, the message's counts stay current)
-        try:   # new members' team info: DMed until it's filled in
+        await flag_tick()
+        try:
             await info_reminders()
         except Exception as e:
             print("team info reminders:", repr(e))
-        try:   # each officer position's own Discord role (Drill + AL), from the Officers tables
+        try:
             pr = await sync_officer_position_roles()
             if pr:
                 await log_change("🎖️ Officer position roles: " + "; ".join(pr)[:1800])
         except Exception as e:
             await alert("Updating officer position roles failed", e)
         await check_reqs_done()
-        try:   # the Ready For Eval tab's Evaluators boxes: every row's formula back in line with its name
+        try:
             def _ev_fix():
                 lays = {s: l for s, (_, l) in recent_all().items()}
                 if not all("status" in l.cols for l in lays.values()):
@@ -24416,21 +22510,16 @@ async def drill_loop():
         await asyncio.sleep(300)
 
 
-# ---- the Discord 'Officer' role (just 'Officer' - not 'AL Officer' / 'Drill Team Officer'): everyone holding a
-# Drill or AL officer position (their roster Role) has it, in every server the bot is in that has a role named
-# exactly 'Officer'. People who aren't in that server are just skipped. The bot only takes it away from people
-# IT gave it to (someone given it by hand keeps it).
 OFFICER_DISCORD_ROLE = "Officer"
 OFFICER_ROLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "officer_role.json")
 _officer_warned: set = set()
-_officer_forbidden: dict = {}   # server id -> when the bot was refused (Manage Roles off): retried after an hour
+_officer_forbidden: dict = {}
 
 
-AL_OFFICER_DISCORD_ROLE = "AL Officer"   # (the drill server: AL officers get this instead of 'Officer')
+AL_OFFICER_DISCORD_ROLE = "AL Officer"
 
 
 def officer_split(holders: dict) -> tuple:
-    """(Discord IDs of AL-only officers, IDs of Drill officers) - someone who's both counts as both."""
     data = recent_all()
     al_names, drill_names = set(), set()
     for _, (_, lay) in data.items():
@@ -24455,17 +22544,16 @@ def officer_split(holders: dict) -> tuple:
 
 
 def officer_holders() -> dict | None:
-    """{Discord ID: roster name} for everyone whose roster Role is a Drill or AL officer position."""
     want = {r.lower() for r in list(DRILL_ROLE_FOR.values()) + DRILL_OFFICER_ROLES + AL_OFFICER_ROLES}
     data = load_all()
-    if len(roster_names(data)) < 10:   # (the roster didn't read properly - change nothing)
+    if len(roster_names(data)) < 10:
         return None
     names = {}
     for _, (_, lay) in data.items():
         for m in lay.roster:
             if (m["role"] or "").strip().lower() in want:
                 names[key(untag(m["name"]))] = m["name"]
-    try:   # + everyone on the AL Officers table (Req Wolf, Pack Liaison, Curator, Tech Wolf...)
+    try:
         for n in al_officer_holders().values():
             names.setdefault(key(untag(n)), n)
     except Exception as e:
@@ -24479,15 +22567,14 @@ async def _member(g, uid):
         try:
             m = await g.fetch_member(int(uid))
         except (discord.NotFound, discord.HTTPException):
-            return None   # (not in this server - fine)
+            return None
     return m
 
 
-POSITION_DISCORD_ROLES = {}   # (BRG and every other officer position: sync_officer_position_roles, from the tables)
+POSITION_DISCORD_ROLES = {}
 
 
 def position_holder_ids(role: str) -> set:
-    """Discord IDs of everyone whose roster Role is this (linked people only)."""
     names = {key(untag(m["name"])) for _, (_, lay) in recent_all().items() for m in lay.roster
              if (m["role"] or "").strip().lower() == role.lower()}
     return {str(i) for _, i, _, n in load_links() if i and key(untag(n)) in names}
@@ -24499,8 +22586,6 @@ def discord_role(g, names) -> "discord.Role | None":
 
 
 async def sync_position_roles(g) -> list:
-    """The Discord role for a one-person position (BRG): exactly the people holding it on the roster have it -
-    a new Black Rope Guard gets it and the old one loses it. People not in this server are skipped."""
     notes = []
     for role_name, names in POSITION_DISCORD_ROLES.items():
         role = discord_role(g, names)
@@ -24529,12 +22614,10 @@ async def sync_position_roles(g) -> list:
 
 
 REQS_DONE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reqs_ready.json")
-READY_WITHOUT = ["Reveille", "Retreat", "Interview"]   # BRG is pinged once everything else is done
+READY_WITHOUT = ["Reveille", "Retreat", "Interview"]
 
 
 async def check_reqs_done():
-    """Someone finished every Drill requirement -> the log channel says so and pings the BRG role (once per
-    person). The first time it runs, everyone already done is just remembered (no ping for old news)."""
     try:
         rows, _, _ = await asyncio.to_thread(drill_read)
         yes = lambda d, q: str(d.get(q) or "").strip().lower() == "yes"
@@ -24552,7 +22635,7 @@ async def check_reqs_done():
         if first or not new:
             return
         g = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
-        role = position_role(g, "Black Rope Guard") if g else None   # (the BRG ping - whatever the role is called now)
+        role = position_role(g, "Black Rope Guard") if g else None
         for d in new:
             left = [q for q in READY_WITHOUT if not yes(d, q)]
             what = (f"has completed **every Drill requirement**, ready to be roped up." if not left else
@@ -24564,8 +22647,6 @@ async def check_reqs_done():
 
 
 async def _sync_al_officer_role(g, al: dict, gave: dict) -> list:
-    """The drill server's 'AL Officer' role: exactly the AL officers (the bot only takes it from people it gave it
-    to). Made if the server doesn't have it."""
     notes = []
     role = next((r for r in g.roles if r.name.strip().lower() == AL_OFFICER_DISCORD_ROLE.lower()), None)
     if role is None:
@@ -24611,7 +22692,6 @@ async def _sync_al_officer_role(g, al: dict, gave: dict) -> list:
 
 
 async def sync_officer_roles():
-    """Never raises - a server without the role, or people missing from a server, are just skipped."""
     try:
         holders = await asyncio.to_thread(officer_holders)
         if holders is None:
@@ -24629,18 +22709,18 @@ async def sync_officer_roles():
             if time.time() - _officer_forbidden.get(g.id, 0) < 3600:
                 continue
             if al_g is not None and g.id == al_g.id:
-                continue   # (the AL server: sync_al_server_roles below)
+                continue
             if g.me and not g.me.guild_permissions.manage_roles:
                 if f"perm{g.id}" not in _officer_warned:
                     _officer_warned.add(f"perm{g.id}")
                     await log_change(f"⚠️ I'm not allowed to give roles in **{g.name}** (Manage Roles is off for my "
                                      "role there): Officer roles there are synced once it's on.")
                 continue
-            if g.id != main_id:   # the drill server: AL officers get 'AL Officer' (made if missing) - not 'Officer'
+            if g.id != main_id:
                 notes += await _sync_al_officer_role(g, {u: holders[u] for u in al_ids}, gave)
             role = next((r for r in g.roles if r.name.strip().lower() == OFFICER_DISCORD_ROLE.lower()), None)
             if not role:
-                continue   # (this server has no 'Officer' role)
+                continue
             g_holders = holders if g.id == main_id else {u: n for u, n in holders.items()
                                                          if u not in al_ids or u in drill_ids}
             if not g.me or role >= g.me.top_role:
@@ -24666,7 +22746,7 @@ async def sync_officer_roles():
             for uid in list(mine - set(g_holders)):
                 m = await _member(g, uid)
                 if m is None:
-                    mine.discard(uid)   # (left the server)
+                    mine.discard(uid)
                     continue
                 try:
                     if role in m.roles:
@@ -24676,7 +22756,7 @@ async def sync_officer_roles():
                 except discord.HTTPException as e:
                     print("officer role remove:", g.name, uid, repr(e))
             gave[str(g.id)] = sorted(mine)
-        for g in every_guild():   # one-holder position roles (BRG): the new holder gets it, the old one loses it
+        for g in every_guild():
             notes += await sync_position_roles(g)
         with _save_open(OFFICER_ROLE_FILE, "w", encoding="utf-8") as f:
             json.dump(gave, f, indent=1)
@@ -24688,25 +22768,15 @@ async def sync_officer_roles():
         print("officer roles:", repr(e))
 
 
-# ---- The AL server's roles, given by AL Bot from the AL tab (the sheet is the truth):
-#  * each AL officer position -> its role (Commander, Vice Commander, Req Wolf, Pack Liaison, Curator, Tech Wolf;
-#    Req Wolf / Tech Wolf are made if missing). A position filled on the table: the holder has it, and any other
-#    LINKED member loses it. An empty position: only people the bot gave it to lose it. Unlinked people are never
-#    touched (the bot can't tell who they are).
-#  * 'Officer' -> every AL officer; taken only from people the bot gave it to (others may have it for other jobs).
-#  * a retired AL officer -> the matching 'Retired ...' role (Retired AL when there's no specific one).
-#  * ropes -> the AL tab's Rope: Green / Yellow / Red Rope, 'Prospective' with no rope yet. Lower rope roles and
-#    Prospective come off when someone ropes up; a HIGHER rope role than the tab shows is never taken (reported once).
-# Needs Manage Roles for AL Bot there; until then it logs that once, and syncs by itself the moment it's turned on.
 AL_SERVER_POSITION_ROLES = {"AL Commander": ("Commander", "AL Commander"),
                             "AL Vice Commander": ("Vice Commander", "AL Vice Commander", "Vice Commander"),
                             "Req Wolf": ("Req Wolf",), "Pack Liaison": ("Pack Liaison", "Pack Liason"),
                             "Curator": ("Curator",), "Tech Wolf": ("Tech Wolf",)}
-AL_SERVER_MAKE = ("Req Wolf", "Tech Wolf")   # made in the AL server if missing (the user's call, 12/3)
+AL_SERVER_MAKE = ("Req Wolf", "Tech Wolf")
 AL_SERVER_RETIRED = {"AL Commander": "Retired Commander", "AL Vice Commander": "Retired Vice",
                      "Pack Liaison": "Retired Pack", "Curator": "Retired Curator", "Tech Wolf": "Retired Tech"}
 AL_SERVER_RETIRED_ELSE = "Retired AL"
-AL_SERVER_ROPES = ["Green", "Yellow", "Red"]   # low -> high; role '<rope> Rope'
+AL_SERVER_ROPES = ["Green", "Yellow", "Red"]
 AL_SERVER_PROSPECT = "Prospective"
 AL_SERVER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "al_server_roles.json")
 _al_server_lock = asyncio.Lock()
@@ -24714,8 +22784,6 @@ _al_server_state = {"perm": None, "warned": set()}
 
 
 def _al_server_data():
-    """(officers {position: name}, people {key: rope word}, links {key: uid}, retired {key: [AL positions]}) - or
-    None when the AL tab didn't read properly (then nothing is changed)."""
     _, _, officers, people, _, _ = al_read()
     if len(people) < 3:
         return None
@@ -24731,7 +22799,7 @@ def _al_server_data():
 
 def _role_named(g, names) -> "discord.Role | None":
     want = [n.strip().lower() for n in names]
-    for w in want:   # (the first name that matches wins)
+    for w in want:
         r = next((r for r in g.roles if r.name.strip().lower() == w), None)
         if r:
             return r
@@ -24799,7 +22867,6 @@ async def sync_al_server_roles() -> list:
         notes.append(f"➖ **{m.display_name}**: **{role.name}** taken off")
 
     linked_ids = set(links.values())
-    # officer positions
     holder_ids = {}
     for pos, names in AL_SERVER_POSITION_ROLES.items():
         role = _role_named(g, names)
@@ -24823,7 +22890,6 @@ async def sync_al_server_roles() -> list:
                 continue
             if (holder and str(m.id) in linked_ids) or str(m.id) in mine:
                 await take(m, role, f"No longer {pos}")
-    # Officer: every AL officer (only taken from people the bot gave it to)
     off = usable(_role_named(g, ("Officer",)), "Officer")
     if off is not None:
         all_off = {links[key(untag(n))] for n in officers.values() if n and key(untag(n)) in links}
@@ -24838,7 +22904,6 @@ async def sync_al_server_roles() -> list:
                     await take(m, off, "No longer an AL officer")
                 else:
                     gave[str(off.id)] = [u for u in gave.get(str(off.id), []) if u != uid]
-    # Retired
     want_ret = {}
     for k, was in retired.items():
         uid = links.get(k)
@@ -24852,14 +22917,13 @@ async def sync_al_server_roles() -> list:
             continue
         for uid in want_ret.get(rname, set()):
             await give(uid, role, "Retired AL officer")
-        for uid in list(gave.get(str(role.id), [])):   # un-retired (an officer again): only what the bot gave
+        for uid in list(gave.get(str(role.id), [])):
             if uid not in want_ret.get(rname, set()):
                 m = await _member(g, uid)
                 if m is not None and role in m.roles:
                     await take(m, role, "Not retired any more")
                 else:
                     gave[str(role.id)] = [u for u in gave.get(str(role.id), []) if u != uid]
-    # ropes / Prospective
     rope_roles = {r: usable(_role_named(g, (f"{r} Rope",)), f"{r} Rope") for r in AL_SERVER_ROPES}
     prospect = usable(_role_named(g, (AL_SERVER_PROSPECT,)), AL_SERVER_PROSPECT)
     for k, rope in ropes.items():
@@ -24868,7 +22932,7 @@ async def sync_al_server_roles() -> list:
             continue
         m = await _member(g, uid)
         if m is None:
-            continue   # (not in the AL server)
+            continue
         have = [r for r in AL_SERVER_ROPES if rope_roles.get(r) is not None and rope_roles[r] in m.roles]
         lvl = AL_SERVER_ROPES.index(rope) if rope in AL_SERVER_ROPES else -1
         higher = [r for r in have if AL_SERVER_ROPES.index(r) > lvl]
@@ -24887,22 +22951,13 @@ async def sync_al_server_roles() -> list:
                     await take(m, rope_roles[r], f"Roped up to {rope}")
             if prospect is not None and prospect in m.roles:
                 await take(m, prospect, f"Roped up to {rope}")
-        elif prospect is not None:   # no rope yet
+        elif prospect is not None:
             await give(uid, prospect, "No rope yet")
     with _save_open(AL_SERVER_FILE, "w", encoding="utf-8") as fh:
         json.dump(gave, fh, indent=1)
     return notes
 
 
-# ---- The Drill team server's roles, from the Drill tab (the sheet is the truth), every 5 minutes:
-#  * each Drill officer position -> its role (Drill Master, Vice Commander, Freestyle / Regulations Commander, Black
-#    Rope Guard, Drill Recruitment Officer, Main Guidon). Filled: the holder has it and other LINKED members lose it;
-#    empty: only people the bot gave it to lose it. (SuperFlight Admin is never touched.)
-#  * a retired Drill officer -> 'Retired' + the matching 'Retired ...' role (only what the bot gave is taken back).
-#  * Position Black Rope (or an officer with a black rope) -> Black Rope, Prospective off. Position Prospect ->
-#    Prospective, unless they have Black Rope / a Retired role (Black Rope is never taken - reported once).
-#  * teams (Regulation / Freestyle / Guidon) = the Drill tab's ticks; someone with no team ticked is left alone.
-# 'Officer' / 'AL Officer' stay with sync_officer_roles. Unlinked people are never touched.
 DRILL_SERVER_POSITION_ROLES = {"Drill Master": ("Drill Master",),
                                "Vice Drill Master": ("Vice Commander", "Vice Drill Master", "Drill Vice Comm."),
                                "Freestyle Commander": ("Freestyle Commander",),
@@ -24922,7 +22977,7 @@ def _drill_server_data():
     rows, _, offs = drill_read()
     rows = [d for d in rows if d.get("_sec", "Drill") != "AL"]
     if len(rows) < 5:
-        return None   # (the tab didn't read properly - change nothing)
+        return None
     links = {key(untag(n)): str(i) for _, i, _, n in load_links() if i}
     people = roster_people(recent_all())
     black = {key(untag(m["name"])) for m in people.values()
@@ -24939,9 +22994,9 @@ async def sync_drill_server_roles() -> list:
     dg = drill_guild_side()
     if dg is None:
         return []
-    g = next((x for x in every_guild() if x.id == dg.id), dg)   # (whichever bot is higher there does it)
+    g = next((x for x in every_guild() if x.id == dg.id), dg)
     if g.me is None or not g.me.guild_permissions.manage_roles:
-        return []   # (sync_officer_roles already says so in the log)
+        return []
     data = await asyncio.to_thread(_drill_server_data)
     if data is None:
         return []
@@ -24985,12 +23040,11 @@ async def sync_drill_server_roles() -> list:
         gave[str(role.id)] = [u for u in gave.get(str(role.id), []) if u != str(m.id)]
         notes.append(f"➖ **{m.display_name}**: **{role.name}** taken off")
 
-    # officer positions
     for pos, names in DRILL_SERVER_POSITION_ROLES.items():
         raw = _role_named(g, names)
         holder = offs.get(pos) or ""
         uid = links.get(key(untag(holder))) if holder else None
-        if raw is not None and (raw >= top or raw.managed):   # above the bot: only say so if something's off
+        if raw is not None and (raw >= top or raw.managed):
             hm = await _member(g, uid) if uid else None
             off_ = (hm is not None and raw not in hm.roles) or any(
                 str(x.id) != uid and holder and str(x.id) in linked_ids for x in raw.members)
@@ -25005,7 +23059,6 @@ async def sync_drill_server_roles() -> list:
         for m in list(role.members):
             if str(m.id) != uid and ((holder and str(m.id) in linked_ids) or str(m.id) in mine):
                 await take(m, role, f"No longer {pos}")
-    # retired
     want = {}
     for k, was in retired.items():
         uid = links.get(k)
@@ -25027,7 +23080,6 @@ async def sync_drill_server_roles() -> list:
                     await take(m, role, "Not retired any more")
                 else:
                     gave[str(role.id)] = [u for u in gave.get(str(role.id), []) if u != uid]
-    # Black Rope / Prospective, and teams
     br, pro = usable(_role_named(g, ("Black Rope",))), usable(_role_named(g, ("Prospective", "Prospect")))
     teams = {t: usable(team_role(g, t)) for t in DRILL_TEAMS}
     for d in rows:
@@ -25055,7 +23107,7 @@ async def sync_drill_server_roles() -> list:
             elif not retired_role:
                 await give(uid, pro, "Drill Prospect")
         on = {t for t in DRILL_TEAMS if str(d.get(t) or "").strip().lower() in ("yes", "true", "x")}
-        if on:   # (no team ticked = not filled in yet: left alone)
+        if on:
             m = await _member(g, uid)
             for t, role in teams.items():
                 if role is None:
@@ -25084,7 +23136,6 @@ async def run_drill_server_roles():
 
 
 async def run_al_server_roles():
-    """sync_al_server_roles, one at a time, its changes in the log. Never raises."""
     if _al_server_lock.locked():
         return
     async with _al_server_lock:
@@ -25117,7 +23168,7 @@ async def addtrainee(inter: discord.Interaction, name: str, hall: app_commands.C
         if room:
             _all_cache["t"] = 0
             await asyncio.to_thread(set_room, name, *room)
-    _cache["t"] = 0  # so autocomplete picks them up
+    _cache["t"] = 0
     rt = f", room {room[0]} · Floor {room[1]} · Bay {room[2]}" if room else \
         ". No room yet (they can set it with the Room panel)"
     msg = f"🆕 Added **{name}** ({role}{', on both teams' if on_both else ''}, {hall.value}{rt}) to the roster: " \
@@ -25135,11 +23186,9 @@ async def addtrainee(inter: discord.Interaction, name: str, hall: app_commands.C
 @app_commands.describe(name="Who - start typing, it autofills")
 async def changehall(inter: discord.Interaction, name: str):
     if True:
-        # the hall they're NOT in now is the likely new one
         m = member_of(form_layouts(), name)
         now = (m["house"] or "").title() if m else ""
         other = next((h.value for h in hall_choices if now and h.value != now and now in HALL_NAMES), None)
-        # one dropdown: new school house + which roster ('Dolan, both rosters', 'Thompson: Morning only'...)
         moves = {f"{h.value}: {'both rosters' if s == 'Both' else s + ' only'}": (h.value, s)
                  for h in hall_choices for s in SESSION_PICK[::-1]}
         return await open_form(inter, f"Change {untag(m['name'] if m else name)}'s school house"[:45], [
@@ -25173,7 +23222,7 @@ async def do_changehall(inter: discord.Interaction, name: str, hall: app_command
             if wrong:
                 lines.append(f"⚠️ Still slotted in {', '.join(wrong)}, move them on the sheet, "
                              "or leave them if they're marching there today")
-        if not lines:  # only possible when a session was picked
+        if not lines:
             return await inter.followup.send(f"**{n}** isn't on the {session.value} roster.", ephemeral=True)
         houses = [lay.by_key[key(n)]["house"] for _, lay in data.values() if key(n) in lay.by_key]
         if any(is_away(h) for h in houses):
@@ -25185,9 +23234,8 @@ async def do_changehall(inter: discord.Interaction, name: str, hall: app_command
 
 
 def role_with_certs(role: str, certs: set) -> str | None:
-    """The dropdown value for this role with these certs, or None if the role has no cert version."""
     fc = frozenset(certs)
-    for family in PROSPECTIVE_ROLES:   # AL Prospective -> AL Prospective [C]...; Drill Prospective the same way
+    for family in PROSPECTIVE_ROLES:
         if role in family.values():
             return family[fc]
     if role in CERT_ROLES.values() and fc:
@@ -25202,7 +23250,6 @@ def role_with_certs(role: str, certs: set) -> str | None:
 async def addcert(inter: discord.Interaction, name: str | None = None):
     cert = None
     if True:
-        # who's being evaluated right now - and the cert their eval is for
         evals_ = await prefill(in_eval_now, form_layouts(), fallback={})
         only = next(iter(evals_)) if len(evals_) == 1 and not name else None
         cert_default = cert.value if cert else evals_.get(only or name or "", None) if evals_ else None
@@ -25229,15 +23276,10 @@ async def do_addcert(inter: discord.Interaction, name: str, cert: app_commands.C
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-# Certs taken away by a failed re-eval come back exactly as they were when the person passes again (rope, role,
-# name tag, Trainers tab). The role someone had before a rope is remembered too, so taking the rope away puts the
-# right AL / Drill Prospective role back.
 CERT_HIST_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cert_history.json")
 
 
 def cert_hist() -> dict:
-    """{'pre_rope': {key: {session: role before the rope}}, 'stripped': {key: {name, cert, before, roles, names,
-    trainer, on}}}."""
     try:
         with open(CERT_HIST_FILE, encoding="utf-8") as f:
             h = json.load(f)
@@ -25252,7 +23294,6 @@ def save_cert_hist(h: dict):
 
 
 def remember_pre_rope(n: str, data):
-    """Right before a rope replaces someone's role: their role then, per session (for when the rope comes off)."""
     h, k = cert_hist(), key(n)
     for sess, (_, lay) in data.items():
         m = lay.by_key.get(k)
@@ -25262,11 +23303,6 @@ def remember_pre_rope(n: str, data):
 
 
 def revoke_cert(n: str, sec: str, data) -> list:
-    """A failed re-eval: `sec` is taken away. A rope (= C&S) comes off too and their role goes back to the
-    Prospective / Cert role with the certs they keep (the role from before the rope, if the bot saw it). Off the
-    Trainers tab (not marked removed - passing again puts them back), Training? ticked where they march the
-    position they lost. What they had is saved, and given back by grant_cert when they pass. Hold write_lock.
-    Returns notes ([] if they didn't have that cert)."""
     k = key(n)
     before = Certs([l for _, l in data.values()]).explicit.get(k, set())
     if sec not in before:
@@ -25282,14 +23318,14 @@ def revoke_cert(n: str, sec: str, data) -> list:
         if not m:
             continue
         role = m["role"]
-        if role and role not in ROPE_REPLACES and role_has_no_certs(role):   # (SFA: the cert is the name tag)
+        if role and role not in ROPE_REPLACES and role_has_no_certs(role):
             new_name = cert_tag(m["name"], after)
             rec["roles"][sess], rec["names"][sess] = role, m["name"]
             if new_name != m["name"]:
                 safe_write(ws, lay, rename_changes(lay, m, new_name, role))
                 lines.append(f"{sess}: {m['name']} → **{new_name}**")
             continue
-        if role and role not in ROPE_REPLACES:   # leadership role: its certs come from the role itself
+        if role and role not in ROPE_REPLACES:
             stuck.append(f"{sess} ({role})")
             continue
         if not role or role.endswith(" Rope"):
@@ -25305,7 +23341,7 @@ def revoke_cert(n: str, sec: str, data) -> list:
             lines.append(f"{sess}: {m['name']} ({role or 'no role'}) → **{new_name}** ({new_role})")
     ws_t, tt = load_trainers()
     trow = tt.trainer_row(n)
-    if trow:   # can't train without C&S: off the Trainers tab (NOT on the removed list - they come back on a pass)
+    if trow:
         rec["trainer"] = True
         delete_trainer_row(ws_t, trow["row"], trow["trainer"])
         lines.append(f"➖ Taken off the {TRAINERS_TAB} tab" + (f": **{trow['trainee']}** has no trainer now"
@@ -25322,7 +23358,6 @@ def revoke_cert(n: str, sec: str, data) -> list:
 
 
 def untrain_position(n: str, add: set) -> list:
-    """In Training unticked in their rows of a position they just got the cert for (both sessions + next day's)."""
     notes = []
     tabs_ = list(load_all().values())
     try:
@@ -25339,14 +23374,12 @@ def untrain_position(n: str, add: set) -> list:
 
 
 def cert_to_reqs(n: str, certs_now: set, by: str) -> list:
-    """Command / Shadow certs -> the same requirement ticked on Drill Reqs (Drill team) and AL Reqs (AL team), with a
-    Requirement Log line. Only ones not ticked yet. Returns notes."""
     notes = []
     today = dt.datetime.now(TZ).strftime("%-m/%-d/%Y")
     now = dt.datetime.now(TZ)
     stamp = f"{now.month}/{now.day}/{now.year} {now.hour % 12 or 12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"
     want = [c for c in ("Command", "Shadow") if c in certs_now]
-    try:   # Drill Reqs
+    try:
         ws, d = drill_row(n)
         if d is not None and d.get("_sec") != "AL":
             todo = [q for q in want if q in DR_REQS and str(d.get(q, "")).lower() != "yes"]
@@ -25357,7 +23390,7 @@ def cert_to_reqs(n: str, certs_now: set, by: str) -> list:
                 notes.append(f"🎖️ {DRILL_TAB} tab: {', '.join(todo)} ticked")
     except Exception as e:
         print("cert -> Drill Reqs:", n, repr(e))
-    try:   # AL Reqs
+    try:
         ws, grid, officers, people, heads, _ = al_read()
         d = people.get(key(untag(n)))
         if d is not None:
@@ -25374,14 +23407,11 @@ def cert_to_reqs(n: str, certs_now: set, by: str) -> list:
 
 
 async def grant_cert(n: str, add: set, data) -> tuple:
-    """Gives n these certs (Role column on both tabs, Training? boxes, Trainers tab, off Ready For Eval).
-    Hold write_lock. Returns (message, None) or (None, why nothing changed)."""
-    if True:   # (indented: this was do_addcert's body)
+    if True:
         ws_t, tt = await asyncio.to_thread(load_trainers)
         certs_ = Certs([l for _, l in data.values()])
         before = certs_.explicit.get(key(n), set())
         after = before | add
-        # passing again after a failed re-eval: everything they had comes back (rope, role, name tag, Trainers tab)
         rec = cert_hist()["stripped"].get(key(n))
         restore = bool(rec) and set(rec["before"]) <= after
         plan, stuck = [], []
@@ -25396,15 +23426,15 @@ async def grant_cert(n: str, add: set, data) -> tuple:
                     plan.append((sess, ws, lay, m, f"{new_name} ({new_role})", ch))
                 continue
             new_role = role_with_certs(m["role"], after)
-            if new_role is None and await asyncio.to_thread(role_has_no_certs, m["role"]):   # (SFA: the cert tag)
+            if new_role is None and await asyncio.to_thread(role_has_no_certs, m["role"]):
                 new_name = cert_tag(m["name"], after)
                 if new_name != m["name"]:
                     plan.append((sess, ws, lay, m, new_name, rename_changes(lay, m, new_name, m["role"])))
                 continue
             if new_role is None:
-                if after != await asyncio.to_thread(explicit_certs, m["role"], m["name"]):  # ropes etc. already say C&S
+                if after != await asyncio.to_thread(explicit_certs, m["role"], m["name"]):
                     stuck.append(f"{sess} ({m['role'] or 'no role'})")
-            elif new_role != m["role"]:   # (also fixes a tab that disagrees with the other)
+            elif new_role != m["role"]:
                 plan.append((sess, ws, lay, m, new_role, [(m["row"], lay.cols["role"], m["role"], new_role)]))
         if after == before and not plan:
             return None, f"**{n}** already has {cert_label(before)}. Nothing changed."
@@ -25424,13 +23454,11 @@ async def grant_cert(n: str, add: set, data) -> tuple:
             if rec.get("trainer") and tt.removed_row(n):
                 await asyncio.to_thread(drop_removed, n)
                 tt = (await asyncio.to_thread(load_trainers))[1]
-        if after == {"Command", "Shadow"}:  # C&S: out of training wherever they're slotted
+        if after == {"Command", "Shadow"}:
             lines += await asyncio.to_thread(untrain_everywhere, n)
-        else:   # one cert: In Training unticked in that position's rows (not an eval row)
+        else:
             lines += await asyncio.to_thread(untrain_position, n, add)
-        # the requirement tabs: Command / Shadow ticked on Drill Reqs and AL Reqs 
         lines += await asyncio.to_thread(cert_to_reqs, n, add, getattr(grant_cert, "_by", "") or "cert")
-        # trainer bookkeeping
         prow, prole, partner = tt.pair_of(n)
         if after == {"Command", "Shadow"}:
             if prole == "trainee":
@@ -25443,10 +23471,9 @@ async def grant_cert(n: str, add: set, data) -> tuple:
             if not tt.trainer_row(n) and not tt.removed_row(n):
                 await asyncio.to_thread(safe_write, ws_t, tt, [(tt.next_row, tt.c["trainer"], "", n)])
                 lines.append(f"➕ Added to the {TRAINERS_TAB} tab")
-        elif prole == "trainee":   # Trainee Certs + Training For (the cert they still need) on the Trainers tab
+        elif prole == "trainee":
             fresh = Certs([l for _, l in (await asyncio.to_thread(load_all)).values()])
             lines += await asyncio.to_thread(sync_trainer_certs, ws_t, tt, fresh, n)
-        # passed the eval - off the Ready For Eval tab for every cert they now have
         ws_e, et = await asyncio.to_thread(load_evals)
         done = [sec for sec in et.c if sec in after and et.find(sec, n)]
         if done:
@@ -25477,12 +23504,11 @@ async def removetrainee(inter: discord.Interaction, name: str):
 
 
 def drop_from_tabs(n: str) -> list:
-    """Takes this person off the Trainers and Ready For Eval tabs. Returns notes."""
     notes = []
     ws_t, tt = load_trainers()
     c, trow = tt.c, tt.trainer_row(n)
     prow, prole, partner = tt.pair_of(n)
-    if trow:  # they're leaving the roster, so startup won't re-add them - just delete the row
+    if trow:
         delete_trainer_row(ws_t, trow["row"], trow["trainer"])
         notes.append(f"taken off {TRAINERS_TAB}" + (f": **{trow['trainee']}** has no trainer now"
                                                     if trow["trainee"] else ""))
@@ -25502,7 +23528,6 @@ def drop_from_tabs(n: str) -> list:
 
 
 def drop_from_positions(n: str) -> list:
-    """Takes this person off every list on the Positions tab (the names below move up). Returns notes."""
     try:
         ws, pt = load_positions_tab()
     except RuntimeError:
@@ -25532,13 +23557,13 @@ async def do_removetrainee(inter, n: str):
             changes += lay.remove_roster_row(m["row"])
             await asyncio.to_thread(safe_write, ws, lay, changes)
             await asyncio.to_thread(shift_roster_formats, ws, lay, m["row"])
-            await asyncio.to_thread(fix_roster_tab, ws)  # the emptied last row loses its boxes
+            await asyncio.to_thread(fix_roster_tab, ws)
             rows[sess] = m["row"]
             cleared = [where(f, s) for f, s in slots if s["pos"] in FILLABLE] + glabels
             gcells = {(c[0], c[1]) for c in gch}
             left = [where(f, s) for f, s in slots if s["pos"] not in FILLABLE] + \
                 [lab for lab, nm, r, c in lay.side if key(nm) == key(n) and (r, c) not in gcells]
-            if cleared or left:   # only sessions with something to say get a line
+            if cleared or left:
                 line = f"{sess}: " + ("cleared " + ", ".join(cleared) if cleared else "")
                 if left:
                     line += (": " if cleared else "") + \
@@ -25547,7 +23572,7 @@ async def do_removetrainee(inter, n: str):
         lines += await asyncio.to_thread(drop_from_tabs, n)
         await asyncio.to_thread(drop_communication, n)
     _cache["t"] = 0
-    try:   # their Discord roles (Marching / Trainer / Evaluator) come off now, not at the next sync
+    try:
         _list_keys["t"] = 0
         changed = await sync_march_roles() if await asyncio.to_thread(roles_on) else []
         if changed:
@@ -25563,8 +23588,7 @@ async def do_removetrainee(inter, n: str):
 
 
 def leave_warning(n: str) -> str:
-    """The 'are you sure?' for taking yourself off the roster - which team roster you come off too."""
-    try:   # (cached reads - the Tools page builds this for everyone, so no wait on Google)
+    try:
         secs = {d.get("_sec") or "Drill" for d in ro_drill()[0] if key(untag(d["Name"])) == key(untag(n))}
         if key(untag(n)) in _ro_read("al_people", lambda: al_read()[3]):
             secs.add("AL")
@@ -25582,8 +23606,6 @@ def leave_warning(n: str) -> str:
 
 
 async def remove_self(inter, n: str):
-    """Someone took themselves off the roster (already confirmed): the usual removal, then their Drill / AL team row
-    is archived right away (not at the next sync)."""
     start_batch(inter.user.id, "take me off the roster")
     await do_removetrainee(inter, n)
     try:
@@ -25597,8 +23619,6 @@ async def remove_self(inter, n: str):
 
 
 def retag(name: str, rope_tag: str | None) -> str:
-    """Name with its rope tag set (rope_tag='G') or removed (None). Cert tags go when a rope is added
-    (a rope means C&S). Other tags like [MG] / [SFA] are kept, and a name that has one gets no rope tag."""
     tags = [t.strip() for t in re.findall(r"\[([^\]]*)\]", name)]
     base = re.sub(r"\s*\[[^\]]*\]", "", name).strip()
     drop = ROPE_TAGS | (CERT_TAGS if rope_tag else set())
@@ -25609,15 +23629,12 @@ def retag(name: str, rope_tag: str | None) -> str:
 
 
 def roped_name(m, new_role: str, rope_tag: str) -> str:
-    """Roster name once a rope is given. (Trinh, SFA kept -> retag dropped [C&S] and [SFA] blocked [BR]: no
-    certs at all.) A kept Role with no certs of its own (SFA) carries the rope's C&S on the name instead."""
     if new_role == m["role"] and role_has_no_certs(new_role):
         return cert_tag(m["name"], {"Command", "Shadow"})
     return retag(m["name"], rope_tag)
 
 
 def rename_changes(lay: Layout, m, new_name: str, new_role: str) -> list:
-    """Role + roster name, and their name in any Guide/Command/Shadow slot on this tab."""
     ch = []
     if new_role != m["role"]:
         ch.append((m["row"], lay.cols["role"], m["role"], new_role))
@@ -25629,7 +23646,6 @@ def rename_changes(lay: Layout, m, new_name: str, new_role: str) -> list:
     return ch
 
 
-# ------------------------------------------------------------- /set: someone's cert level or rope, directly
 SET_LEVELS = [("AL (no cert)", "AL Prospective"), ("AL C", "AL Prospective [C]"), ("AL S", "AL Prospective [S]"),
               ("AL C+S", "AL Prospective [C&S]"),
               ("Drill (no cert)", "Drill Prospective"), ("Drill C", "Drill Prospective [C]"),
@@ -25640,8 +23656,6 @@ set_choices = [app_commands.Choice(name=label, value=role) for label, role in SE
 
 
 def set_tag(name: str, rope_tag: str | None) -> str:
-    """Name with rope / cert tags replaced: '[G]' etc. for a rope, none otherwise. Other tags ([MG], [SFA])
-    are kept, and a name that has one gets no rope tag (same as /rope)."""
     tags = [t.strip() for t in re.findall(r"\[([^\]]*)\]", name)]
     keep = [t for t in tags if t.upper() not in ROPE_TAGS | CERT_TAGS]
     if rope_tag and not keep:
@@ -25650,8 +23664,6 @@ def set_tag(name: str, rope_tag: str | None) -> str:
 
 
 def cert_tag(name: str, certs: set) -> str:
-    """Name with its cert tag set to these certs ([C] / [S] / [C&S], none for no cert) - for a Role that carries
-    no cert itself (SuperFlight Admin): the cert lives on the name. Other tags are kept."""
     tags = [t.strip() for t in re.findall(r"\[([^\]]*)\]", name)]
     keep = [t for t in tags if t.upper() not in CERT_TAGS]
     fc = set(certs) & {"Command", "Shadow"}
@@ -25661,16 +23673,14 @@ def cert_tag(name: str, certs: set) -> str:
 
 
 def role_has_no_certs(role: str) -> bool:
-    """A Role that gives no cert by itself, other than the Prospective / Cert roles (their certs are the Role)."""
     return bool(role) and role_with_certs(role, {"Command"}) is None and not role_key()[0].get(role.strip().lower())
 
 
 def set_followup(n: str, before: set, after: set) -> list:
-    """Everything that hangs off someone's certs, after /set changed them. Returns notes."""
     if after == {"Command", "Shadow"}:
         return became_cs(n) if before != after else []
     notes = []
-    for sess, (ws, lay) in load_all().items():  # Training? = the position they don't have the cert for
+    for sess, (ws, lay) in load_all().items():
         m = lay.by_key.get(key(n))
         ch = []
         for f, s in (lay.slots_for(m["name"]) if m else []):
@@ -25709,9 +23719,8 @@ async def set_cmd(inter: discord.Interaction, name: str | None = None, evaluator
     levels = dict(SET_LEVELS)
 
     async def eval_(i):
-        """Who evaluates someone's eval: the evaluee (anyone up for an eval or in one) and their Eval Officer."""
         mark_action(app_commands.Choice(name="evaluator", value="evaluator"))
-        await fresh_evaltab(1.5)   # (the suggestions below read the cached Ready For Eval - make it current first)
+        await fresh_evaltab(1.5)
         evaluees, evs = await asyncio.gather(offer(set_autocomplete, inter, "name", what="evaluator"),
                                              offer(set_autocomplete, inter, "evaluator", what="evaluator"))
         if not evaluees and not name:
@@ -25742,7 +23751,6 @@ async def set_cmd(inter: discord.Interaction, name: str | None = None, evaluator
             set_level(j, v["name"], app_commands.Choice(name=v["level"], value=levels[v["level"]])), "/set")
 
     async def position_(i, nm=None):
-        """Someone's spot on a Positions tab list (Guide / Mini Mid / MID / MEGA MID) - same as /position."""
         mark_action(app_commands.Choice(name="position", value="position"))
         q = await who_q(i, "name", "Who?", nm or name, await all_names(), "set", retry=position_)
         if not q:
@@ -25774,10 +23782,6 @@ async def set_cmd(inter: discord.Interaction, name: str | None = None, evaluator
 
 
 async def set_evaluator(inter: discord.Interaction, name: str, evaluator: str, sessions: list):
-    """Gives `name`'s eval (on these sessions) the evaluator you pick, as their Eval Officer. The evaluator
-    swaps with whoever had it: if they were Eval Officer for someone else, that eval gets the old officer;
-    if they were marching (a flight row, MID...), the old officer takes their spot; otherwise the old
-    officer just comes out of the eval."""
     await inter.response.defer()
     lines = []
     async with write_lock:
@@ -25799,7 +23803,7 @@ async def set_evaluator(inter: discord.Interaction, name: str, evaluator: str, s
             hit = next(((f, s) for f in lay.flights for s in f["slots"]
                         if s["name"] and eval_tag(s["name"]) in EVAL_ROW.values() and key(s["name"]) == key(n)), None)
             if not hit:
-                continue   # not in an eval here - see below: then it's saved as a preset
+                continue
             f, s = hit
             officer = next((x for x in f["slots"] if x is not s and x["pos"] == s["pos"]
                             and eval_tag(x["name"]) == EVAL_OFFICER), None)
@@ -25816,7 +23820,6 @@ async def set_evaluator(inter: discord.Interaction, name: str, evaluator: str, s
             old = lay.by_key.get(key(officer["name"]))
             old_name = old["name"] if old else re.sub(r"\s*\[[^\]]*\]", "", officer["name"]).strip()
             changes = [(officer["row"], officer["name_col"], officer["name"], eval_tagged(m["name"], EVAL_OFFICER))]
-            # where the new evaluator was: the old officer takes that spot (an eval as its officer, a flight row, MID)
             spots = [(ff, x) for ff, x in lay.slots_for(m["name"]) if x["pos"] in FILLABLE and x is not officer]
             groups = lay.group_slots_for(m["name"])
             swap = ""
@@ -25836,7 +23839,6 @@ async def set_evaluator(inter: discord.Interaction, name: str, evaluator: str, s
             await asyncio.to_thread(safe_write, ws, lay, changes)
             lines.append(f"🧑‍⚖️ {sess} · {where(f, s)}: **{n}** is evaluated by **{m['name']}** now (was {old_name}): {swap}")
         if not any(ln.startswith(("🧑‍⚖️", f"{s_}:")) for ln in lines for s_ in sessions):
-            # no eval going yet: remember the pairing - /autoassign gives their eval to this evaluator
             lines.append(preset_line(n, ev, et, inter.user.display_name))
     msg = "\n".join(lines) or "Nothing changed."
     await inter.followup.send(msg[:2000])
@@ -25845,7 +23847,6 @@ async def set_evaluator(inter: discord.Interaction, name: str, evaluator: str, s
 
 
 def preset_line(evaluee: str, evaluator: str, et, by: str) -> str:
-    """Saves an evaluator / evaluee preset and says so."""
     set_eval_preset(evaluee, evaluator, by)
     listed = [s for s, rows in et.entries.items() if any(key(v[0]) == key(evaluee) for _, v in rows)]
     return (f"🔖 **Preset:** **{evaluator}** evaluates **{evaluee}**: {evaluee} isn't in an eval yet, so when "
@@ -25860,7 +23861,6 @@ AL_OFFICER_ROLES = ["AL Commander", "AL Vice Commander"]
 
 
 async def officer_pick(inter: discord.Interaction, name: str):
-    """/set -> Officer: Drill or AL, then which officer Role (private dropdowns)."""
     def roles(side, options):
         async def run(i):
             await pick_then(i, f"{side} officer", f"Which {side} officer role for {untag(name)}?",
@@ -25871,9 +23871,6 @@ async def officer_pick(inter: discord.Interaction, name: str):
 
 
 async def set_officer_role(inter: discord.Interaction, name: str, role: str):
-    """/set -> Officer -> <role>: their Role on Morning and Afternoon (name tags kept). A Drill officer position also
-    goes in the Drill Reqs Officers table (it's what keeps the Role - see sync_drill_roles), and their old Role is
-    remembered so clearing the position puts it back."""
     await inter.response.defer()
     async with write_lock:
         data = await asyncio.to_thread(load_all)
@@ -25893,7 +23890,7 @@ async def set_officer_role(inter: discord.Interaction, name: str, role: str):
                 lines.append(f"{sess}: {m['name']} ({m['role'] or 'no role'}) → **{role}**")
         if not plan:
             return await inter.followup.send(f"**{n}** is already **{role}**. Nothing changed.")
-        if pos:   # remember the Role before (unless it's an officer Role itself), then the Officers table
+        if pos:
             managed = {r.lower() for r in DRILL_ROLE_FOR.values()} - {r.lower() for r in DRILL_ROLE_KEEP}
             try:
                 with open(DRILL_ROLES_FILE, encoding="utf-8") as f:
@@ -25906,7 +23903,7 @@ async def set_officer_role(inter: discord.Interaction, name: str, role: str):
                     json.dump(before, f, indent=1)
         for ws, lay, ch in plan:
             await asyncio.to_thread(safe_write, ws, lay, ch)
-        await asyncio.to_thread(set_retired, n, False)   # (an officer again - else the sync would undo a kept Role)
+        await asyncio.to_thread(set_retired, n, False)
         if pos:
             try:
                 await asyncio.to_thread(drill_set_officer, n, pos)
@@ -25918,16 +23915,14 @@ async def set_officer_role(inter: discord.Interaction, name: str, role: str):
     msg = f"🎖️ **{n}** → **{role}** (officer)\n" + "\n".join(lines)
     await inter.followup.send(msg)
     await log_change(f"{msg}, by {inter.user.display_name}")
-    client.loop.create_task(sync_officer_roles())   # (the Discord 'Officer' role, right away)
+    client.loop.create_task(sync_officer_roles())
 
 
 async def set_level(inter: discord.Interaction, name: str, level: app_commands.Choice[str]):
-    """Sets the Role (both tabs) and the rope tag on their name (roster + slots) in one go, up or down.
-    Leadership roles (AL Commander, Superflight Admin...) are kept; a rope then only changes the tag."""
     role = level.value
     rope = next((r for r in ROPES if role == f"{r} Rope"), None)
     if rope:
-        is_admin(inter)  # ropes: Superflight Admin only (same as /rope)
+        is_admin(inter)
     await inter.response.defer()
     async with write_lock:
         data = await asyncio.to_thread(load_all)
@@ -25937,13 +23932,13 @@ async def set_level(inter: discord.Interaction, name: str, level: app_commands.C
         before = Certs([l for _, l in data.values()]).explicit.get(key(n), set())
         plan, lines, after = [], [], set()
         if rope:
-            await asyncio.to_thread(remember_pre_rope, n, data)   # (so taking the rope away restores their role)
+            await asyncio.to_thread(remember_pre_rope, n, data)
         for sess, (ws, lay) in data.items():
             m = lay.by_key.get(key(n))
             if not m:
                 continue
             fits = m["role"] in ROPE_REPLACES or not m["role"]
-            if not fits and not rope:  # leadership role: its certs come from the role - nothing to set
+            if not fits and not rope:
                 after |= await asyncio.to_thread(explicit_certs, m["role"], m["name"])
                 lines.append(f"{sess}: **{m['role']}** is a leadership role, left as is (counts as "
                              f"{cert_label(await asyncio.to_thread(explicit_certs, m['role'], m['name']))}; change the role on the sheet)")
@@ -25968,9 +23963,6 @@ async def set_level(inter: discord.Interaction, name: str, level: app_commands.C
 
 
 def untrain_changes(lay: Layout, name: str):
-    """(changes, notes) for someone who just reached C&S on this tab: Training? unticked in their Command /
-    Shadow slots, and out of a MID / Mini Mid / MEGA IN TRAINING spot into an open regular spot of that
-    group (if there is one)."""
     ch, notes = [], []
     for f, s in lay.slots_for(name):
         if s["pos"] in OTHER and s["training"] and not eval_tag(s["name"]):
@@ -25990,7 +23982,6 @@ def untrain_changes(lay: Layout, name: str):
 
 
 def untrain_everywhere(n: str) -> list:
-    """untrain_changes on both tabs (fresh read), written. Returns notes like 'Morning: Training? unticked...'."""
     out = []
     for sess, (ws, lay) in load_all().items():
         m = lay.by_key.get(key(n))
@@ -26004,8 +23995,6 @@ def untrain_everywhere(n: str) -> list:
 
 
 def became_cs(n: str) -> list:
-    """Bookkeeping when someone is now C&S: out of training in their slots, off their trainer, onto the
-    Trainers tab, off Ready For Eval."""
     notes = untrain_everywhere(n)
     ws_t, tt = load_trainers()
     prow, prole, partner = tt.pair_of(n)
@@ -26038,13 +24027,13 @@ async def addrope(inter: discord.Interaction, name: str, rope: app_commands.Choi
         if not n:
             return
         lines, plan = [], []
-        await asyncio.to_thread(remember_pre_rope, n, data)   # (so taking the rope away restores their role)
+        await asyncio.to_thread(remember_pre_rope, n, data)
         for sess, (ws, lay) in data.items():
             m = lay.by_key.get(key(n))
             if not m:
                 continue
             new_role = role if (m["role"] in ROPE_REPLACES or not m["role"]) else m["role"]
-            new_name = await asyncio.to_thread(roped_name, m, new_role, tag)   # (may read the Role Key)
+            new_name = await asyncio.to_thread(roped_name, m, new_role, tag)
             ch = rename_changes(lay, m, new_name, new_role)
             if ch:
                 plan.append((ws, lay, ch))
@@ -26071,7 +24060,7 @@ async def removerope(inter: discord.Interaction, name: str, new_role: app_comman
         if not n:
             return
         lines, plan, after = [], [], set()
-        prev = cert_hist()["pre_rope"].get(key(n), {})   # no role picked: the one they had before the rope
+        prev = cert_hist()["pre_rope"].get(key(n), {})
         for sess, (ws, lay) in data.items():
             m = lay.by_key.get(key(n))
             if not m:
@@ -26103,7 +24092,7 @@ async def sync_cmd(inter: discord.Interaction):
     await inter.response.defer(ephemeral=True)
     async with write_lock:
         if await asyncio.to_thread(build_role_key):
-            pass  # first run makes the tab; sync_roles below pushes it
+            pass
         notes = await asyncio.to_thread(sync_roles)
         added = await asyncio.to_thread(lambda: sync_communication(roster_names(load_all())))
         if added:
@@ -26112,7 +24101,7 @@ async def sync_cmd(inter: discord.Interaction):
         notes += tnotes
         if new_trainers:
             notes.append(f"{TRAINERS_TAB}: added {', '.join(new_trainers)} (C&S)")
-    _cache["t"] = 0   # names / roles for autocomplete re-read on next use
+    _cache["t"] = 0
     msg = "🔄 Synced:\n" + "\n".join(f"• {n}" for n in notes)
     await inter.followup.send(msg if len(msg) <= 1900 else msg[:1880] + "\n… (more in the log channel)",
                               ephemeral=True)
@@ -26120,7 +24109,6 @@ async def sync_cmd(inter: discord.Interaction):
 
 
 def evaluator_boxes(ws, et: EvalTab, row: int) -> str:
-    """'Morning: Good 🟩 · Afternoon: AFI 🟥' read back from the section's formulas."""
     vals = (ws.get(f"{a1(row, et.ev_col + 1)}:{a1(row, et.ev_col + 2)}") or [[]])[0]
     vals = (vals + ["", ""])[:2]
     return " · ".join(f"{s}: {v or '?'} {'🟩' if v == GOOD else '🟥'}" for s, v in zip(SESSIONS, vals))
@@ -26159,7 +24147,6 @@ async def removeevaluator(inter: discord.Interaction, name: str):
             return await inter.followup.send(f"**{name}** matches: {', '.join(v for _, v in hits)}. Be more specific.",
                                              ephemeral=True)
         gone = hits[0][1]
-        # move everyone below up a row so the list has no gaps (the formulas beside them follow the names)
         keep = [v for _, v in et.evaluators if key(v) != key(gone)]
         changes = []
         for i, (r, v) in enumerate(et.evaluators):
@@ -26187,7 +24174,6 @@ async def help_cmd(inter: discord.Interaction):
     e.add_field(name="📋 Look", inline=False, value=(
         "`/info`. Your spot, certs and trainer (or pick a name for someone else's), or cert progress\n"
         "`/available`. Who's free, grouped by cert"))
-    # everyone sees this section (Prospectives included)
     e.add_field(name="✏️ Edit the roster", inline=False, value=(
         "`/iam`. Link your Discord to your roster name (once)\n"
         "`/skip`. You can't make a session: you're taken out of your spot and it's filled\n"
@@ -26226,8 +24212,6 @@ async def help_cmd(inter: discord.Interaction):
 
 
 def fit_fields(e: discord.Embed) -> discord.Embed:
-    """Discord allows 1024 characters per embed field: any longer section is split (at line breaks) into
-    more fields with the same title + '(cont.)'."""
     fields = [(f.name, f.value, f.inline) for f in e.fields]
     e.clear_fields()
     for name, value, inline in fields:
@@ -26241,30 +24225,23 @@ def fit_fields(e: discord.Embed) -> discord.Embed:
     return e
 
 
-# ------------------------------------------------------------- one command per thing, with an action
 def mark_action(action: app_commands.Choice[str]):
-    """'/trainer' -> '/trainer add' in the /undo list."""
     b = _undo.get()
     if b is not None and not b["what"].endswith(action.value):
         b["what"] += f" {action.value}"
 
 
 async def needs(inter, **given) -> bool:
-    """False (after saying which) if any of these options were left blank."""
     missing = [k for k, v in given.items() if v is None or v == ""]
     if missing:
         await reply_now(inter, "That needs " + ", ".join(f"**{m}**" for m in missing) + " filled in.")
     return not missing
 
 
-# Commands with a choice (Add / Remove / List...) are two short forms: the first one only asks which, the second
-# only asks what THAT choice needs. (Discord won't open a form straight from another form, so a Continue button
-# opens the second one.) A choice that needs nothing more - List - just runs.
 ADD, REMOVE, LIST = "Add", "Remove", "List"
 
 
 async def blank(inter, **fields) -> bool:
-    """True (after saying which) if any of these form answers were left empty."""
     gone = [k for k, v in fields.items() if not v]
     if gone:
         await reply_now(inter, "Fill in " + ", ".join(f"**{k}**" for k in gone) + " and try again.")
@@ -26272,7 +24249,6 @@ async def blank(inter, **fields) -> bool:
 
 
 def did(action: str):
-    """'/rope' -> '/rope add' in the /undo list."""
     mark_action(app_commands.Choice(name=action, value=action.lower()))
 
 
@@ -26281,8 +24257,6 @@ def merged(*lists, cap: int = 25) -> list:
 
 
 async def pick_then(inter, title: str, label: str, choices: dict, what: str, help: str | None = None):
-    """A private message with one dropdown ('What do you want to do?'). Picking an option opens that option's
-    form right away (then_form), or just does it (List). choices = {label: async fn(interaction)}."""
     uid = inter.user.id
     v = discord.ui.View(timeout=900)
     sel = discord.ui.Select(placeholder="Pick one…", options=[discord.SelectOption(label=k[:100], value=k[:100])
@@ -26291,7 +24265,7 @@ async def pick_then(inter, title: str, label: str, choices: dict, what: str, hel
     async def cb(i: discord.Interaction):
         if i.user.id != uid:
             return await i.response.send_message("That isn't yours.", ephemeral=True)
-        start_batch(i.user.id, what)   # what it changes is one /undo step, like the command
+        start_batch(i.user.id, what)
         await choices[sel.values[0]](i)
     sel.callback = cb
     v.add_item(sel)
@@ -26299,10 +24273,8 @@ async def pick_then(inter, title: str, label: str, choices: dict, what: str, hel
 
 
 async def show_private(i: discord.Interaction, text: str, view):
-    """A menu inside a menu (/roster -> Pair) replaces the private message it came from; anything else - a command,
-    or a button on a public panel - gets a new private message (a panel itself is never changed)."""
     msg = getattr(i, "message", None)
-    if i.response.is_done():   # (already answered - e.g. a form that was deferred: a new private message)
+    if i.response.is_done():
         await i.followup.send(text, view=view, ephemeral=True)
     elif i.type == discord.InteractionType.component and msg is not None and msg.flags.ephemeral:
         await i.response.edit_message(content=text, view=view)
@@ -26310,15 +24282,13 @@ async def show_private(i: discord.Interaction, text: str, view):
         await i.response.send_message(text, view=view, ephemeral=True)
 
 
-CMD_IDS: dict = {}   # command name -> its Discord id (filled in when the commands sync), for clickable links
+CMD_IDS: dict = {}
 
 
 def cmd_link(name: str) -> str:
-    """A clickable command: clicking it puts /name in their chat box, ready to type in (plain text until synced)."""
     return f"</{name}:{CMD_IDS[name]}>" if name in CMD_IDS else f"`/{name}`"
 
 
-# who_q's cmd names that aren't their own command any more -> the command they live in now
 CMD_HOME = {"evals": "roster", "trainee": "roster", "pair": "roster", "position": "roster", "changehall": "roster",
             "link": "roster", "trainer": "roster", "evaluator": "roster"}
 
@@ -26327,8 +24297,6 @@ NO_ROLE = "No role"
 
 
 async def people_by_role(only: list | None = None) -> dict:
-    """{role: [names A-Z]} from the roster (cached): Drill Prospectives, AL Prospectives, the ropes, then the
-    certs and the rest in the sheet's order, then any other role, then No role. only = just these names."""
     await refresh_cache()
     keep = {key(untag(n)) for n in only} if only is not None else None
     seen, groups = set(), {}
@@ -26348,9 +24316,6 @@ async def people_by_role(only: list | None = None) -> dict:
 
 
 async def pick_person(i: discord.Interaction, title: str, then, names: list | None = None, what: str = "/roster"):
-    """Choose someone in the private message: first their role / cert (AL Prospective [C], Green Rope...), then
-    their name from that group - picking it runs then(interaction, name) (which can open a form). A short list
-    (25 or fewer) skips the role step."""
     groups = await people_by_role(names)
     everyone = sorted({n for g in groups.values() for n in g}, key=str.lower)
     if not everyone:
@@ -26396,16 +24361,12 @@ async def pick_person(i: discord.Interaction, title: str, then, names: list | No
 
 
 async def type_name(i: discord.Interaction, then_pick: str, cmd: str = "roster", opt: str = "name"):
-    """Buttons and forms can't autofill a name - only the chat box can. So: a clickable /command; they type part
-    of the name in it, pick it from the autofill, and the command picks up with that person."""
     await show_private(i, f"**Who?** Click {cmd_link(cmd)}, it goes in your chat box, then type part of their "
                           f"name in **{opt}**, pick it from the list and press Enter."
                           + (f" Then choose **{then_pick}**." if then_pick else ""), None)
 
 
 async def ask_officer_each(i: discord.Interaction, reqs: list, options_for, then, what: str, label: str = "passed"):
-    """One dropdown per requirement: who passed / signed off THAT one (4 to a message - more go on in the
-    next). then(button interaction, {req: officer}) once every one has an answer."""
     got = {}
 
     async def step(b, start: int):
@@ -26435,7 +24396,6 @@ async def ask_officer_each(i: discord.Interaction, reqs: list, options_for, then
 
 
 def group_by_officer(each: dict) -> dict:
-    """{req: officer} -> {officer: [reqs]} (in the order they were picked)."""
     out = {}
     for q, o in each.items():
         out.setdefault(o, []).append(q)
@@ -26443,8 +24403,6 @@ def group_by_officer(each: dict) -> dict:
 
 
 def parse_each(answer, picked: list, allowed_for) -> dict:
-    """The website's 'who passed each' answer (JSON {req: officer}) -> {req: officer} for the picked requirements.
-    RuntimeError if one is missing or not allowed."""
     try:
         d = json.loads(answer) if isinstance(answer, str) and answer.strip().startswith("{") else (answer or {})
     except Exception:
@@ -26469,10 +24427,6 @@ def parse_each(answer, picked: list, allowed_for) -> dict:
 
 async def ask_more(i: discord.Interaction, title: str, questions: list, then, button: str, what: str,
                    extra: list | None = None):
-    """More dropdown questions in the same private message (up to 4), each starting on its usual answer, and a
-    button that goes on: then(button interaction, {key: answer}) - it can open a form or just do it.
-    questions = [(key, label, options, default)]. Called from a dropdown pick (the message changes in place) or
-    straight from a command (a new private message)."""
     uid, vals = i.user.id, {k: d for k, _, _, d in questions}
     v = discord.ui.View(timeout=900)
     for row, (k, label, options, default) in enumerate(questions[:4]):
@@ -26491,11 +24445,11 @@ async def ask_more(i: discord.Interaction, title: str, questions: list, then, bu
     async def on_go(bi: discord.Interaction):
         if bi.user.id != uid:
             return await bi.response.send_message("That isn't yours.", ephemeral=True)
-        start_batch(bi.user.id, what)   # what it changes is one /undo step, like a command
+        start_batch(bi.user.id, what)
         await then(bi, dict(vals))
     go.callback = on_go
     v.add_item(go)
-    for label, fn in extra or []:   # (more buttons next to it, each going its own way: fn(button interaction))
+    for label, fn in extra or []:
         xb = discord.ui.Button(label=label[:80], style=discord.ButtonStyle.primary, row=4)
 
         async def on_x(bi: discord.Interaction, fn=fn):
@@ -26513,13 +24467,9 @@ async def ask_more(i: discord.Interaction, title: str, questions: list, then, bu
 async def who_q(i: discord.Interaction, k: str, label: str, name: str | None, options: list, cmd: str,
                 help: str | None = None, required: bool = True, opt: str = "name", then_pick: str = "",
                 retry=None):
-    """The 'who?' question for a form: the name picked in the command (autofilled), or a dropdown when the list is
-    short enough for a form (25 or fewer). A longer list can't fit in a form: with retry, they pick the person by
-    role / cert in the private message (pick_person) and retry(interaction, name) runs the step again with them;
-    without it they get a clickable command to type the name in (type_name). None comes back either way."""
     if name:
         return ftext(k, label, default=name, required=required, help="Filled in from the command")
-    if len(options) < 25:   # (suggestion lists stop at 25 - a full 25 means there are more)
+    if len(options) < 25:
         return fname(k, label, options, help=help, required=required)
     if retry:
         await pick_person(i, label, retry)
@@ -26530,8 +24480,6 @@ async def who_q(i: discord.Interaction, k: str, label: str, name: str | None, op
 
 
 async def then_form(i: discord.Interaction, title: str, fields: list, on_done, what: str, action: str | None = None):
-    """Opens the form for the option picked in pick_then's dropdown, straight away. action = what to note for
-    /undo ('/rope' -> '/rope add')."""
     async def done(j, vals):
         if action:
             did(action)
@@ -26540,7 +24488,6 @@ async def then_form(i: discord.Interaction, title: str, fields: list, on_done, w
 
 
 async def all_names() -> list:
-    """Every roster name (cached) - too many for a form, so who_q asks for it in the command instead."""
     await refresh_cache()
     return list(_cache["names"])
 
@@ -26594,25 +24541,18 @@ async def trainee_cmd(inter: discord.Interaction, name: str | None = None):
                     "/trainee")
 
 
-# ---- Accountability: a trainer logs that the person they trained was late / a no-show, excused or not, on the
-# Accountability tab. From /roster → Trainee → Accountability, or the Accountability panel.
 ACC_TAB = os.getenv("ACCOUNTABILITY_TAB", "Accountability").strip()
 ACC_HEADERS = ["Date", "Session", "Name", "What", "Excused?", "Logged by", "Logged at"]
 ACC_ITEM = "Accountability (late / no-show)"
-ACC_WHAT = ["Late", "No show"]          # (what trainers pick in the form)
-ACC_LATE_CALL = "Late call-out"         # written by the bot: skipped after the roster was posted
+ACC_WHAT = ["Late", "No show"]
+ACC_LATE_CALL = "Late call-out"
 ACC_EXCUSED = ["Excused", "Unexcused"]
 ACC_OTHER = "Someone else (pick from the whole roster)"
-# the TRACKER (A-G, kept by the bot), under the rule banner in row 1: everyone with an unexcused Late / No show /
-# Late call-out, worst first. STRIKES = unexcused absences (No show) + unexcused late call-outs, together:
-# STRIKE_LIMIT of them = a rope is de-roped, a prospect is removed from the roster (Superflight Admin pinged when
-# someone gets there). Lates are counted but aren't strikes. Excused ones don't count. Then (H = spacer) the
-# incident log at I-O.
 TRK_HEADERS = ["Name (SuperFlight)", "Rope / Prospect", "Unexcused absences", "Unexcused late call-outs",
                "Strikes", "Lates", "What happens"]
 STRIKE_LIMIT = 3
-STRIKE_WHATS = ("No show", ACC_LATE_CALL)   # (which incidents are strikes - Settings -> Bot timings & limits)
-STRIKE_MONTHS = 1                           # a strike stops counting this many months after it happened
+STRIKE_WHATS = ("No show", ACC_LATE_CALL)
+STRIKE_MONTHS = 1
 _STRIKE_WORDS = {"No show": "unexcused absences", ACC_LATE_CALL: "unexcused late call-outs", "Late": "unexcused lates"}
 
 
@@ -26641,14 +24581,12 @@ def _acc_date(text: str) -> dt.date | None:
         return dt.date(y, int(mt.group(1)), int(mt.group(2)))
     except ValueError:
         return None
-LOG_C = len(TRK_HEADERS) + 1   # I: the incident log's first column (Date)
+LOG_C = len(TRK_HEADERS) + 1
 _acc_migrated = {"done": False}
 _acc_lock = threading.Lock()
 
 
 def acc_tab():
-    """The Accountability tab - made (with its headers) the first time something is logged. A tab still in the old
-    layout (the log at A-G) gets the tracker columns put in front first (migrate_acc_tab)."""
     ws = _tabs.get(ACC_TAB) or _find_tab(ACC_TAB)
     if not ws:
         ws = book.add_worksheet(title=ACC_TAB, rows=500, cols=LOG_C + len(ACC_HEADERS))
@@ -26666,10 +24604,6 @@ def acc_tab():
 
 
 def migrate_acc_tab(ws):
-    """Once: the incident log (found by its 'Date | Session' header) is moved to LOG_C - columns are put in right
-    in front of it, so the log and every events table move right with everything typed in them (values, dropdowns,
-    notes together) - and the tracker area in front (A..LOG_C) is cleared and set up (rule banner, tracker); then the
-    whole tab is restyled. A tab already laid out like this is left alone."""
     head = ws.row_values(1)
     at = next((c for c in range(len(head)) if head[c:c + 2] == ACC_HEADERS[:2]), None)
     if at is None:
@@ -26697,13 +24631,8 @@ def migrate_acc_tab(ws):
     print(f"{ACC_TAB}: tracker at A-{col_letter(len(TRK_HEADERS) - 1)}, the log moved to {a1(0, LOG_C)}")
 
 
-
 def style_acc_tab(ws):
-    """The Accountability tab's look: dark header, widths, alternating rows, colored Late / No show / Excused,
-    dropdowns, filter buttons, real dates. It's the bot's own tab, so its old banding / color rules / filter are
-    cleared first and it can be re-run any time."""
     sid, rows, n, L = ws.id, max(ws.row_count, 500), len(ACC_HEADERS), LOG_C
-    # (log columns: L + 0..6 - the tracker is in front of it, A-E)
     rng = lambda c0, c1, r0=1, r1=None: {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1 or rows,
                                          "startColumnIndex": L + c0, "endColumnIndex": L + c1}
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),bandedRanges(bandedRangeId),"
@@ -26750,9 +24679,7 @@ def style_acc_tab(ws):
         reqs.append({"setDataValidation": {"range": rng(col, col + 1), "rule": {
             "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": v} for v in vals]},
             "showCustomUi": True, "strict": False}}})
-    # colors: the whole row goes light red for a no-show, light orange for late; Excused / Unexcused in color.
-    # The rules start at the header row (it never matches), so a new incident put in at row 2 is always inside them.
-    what = col_letter(L + 3)   # the What column (J)
+    what = col_letter(L + 3)
     for formula, bg, fg, bold in ((f'=${what}1="No show"', "F8D7DA", "8B1A1A", False),
                                   (f'=${what}1="Late"', "FDEBD3", "8A4B08", False),
                                   (f'=${what}1="{ACC_LATE_CALL}"', "FFF3CD", "7A5B00", False)):
@@ -26767,13 +24694,10 @@ def style_acc_tab(ws):
     book.batch_update({"requests": reqs})
     style_tracker(ws)
     if ws.col_count > EV_C and (ws.acell(a1(0, EV_C)).value or "").strip():
-        style_acc_right(ws)   # (the colors above were cleared for the whole tab - the events tables' too)
+        style_acc_right(ws)
 
 
 def style_tracker(ws):
-    """The tracker's look (A-G): the rule banner across row 1 (merged, dark red, always visible - row 1 is frozen),
-    the tracker's header in row 2, widths, centered counts; the whole row yellow at one strike from the limit and
-    red at the limit. Its own color rules are replaced, nothing else."""
     sid, rows, w = ws.id, max(ws.row_count, 500), len(TRK_HEADERS)
     rng = lambda c0, c1, r0=2, r1=None: {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1 or rows,
                                          "startColumnIndex": c0, "endColumnIndex": c1}
@@ -26814,7 +24738,7 @@ def style_tracker(ws):
         {"repeatCell": {"range": rng(w - 1, w), "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
                         "fields": "userEnteredFormat.textFormat.bold"}},
     ]
-    s = col_letter(4)   # E: Strikes
+    s = col_letter(4)
     for formula, bg, fg in ((f"=AND(${s}3<>\"\",${s}3>={STRIKE_LIMIT})", "E6B0AA", "641E16"),
                             (f"=AND(${s}3<>\"\",${s}3={STRIKE_LIMIT - 1})", "FCF3CF", "7D6608")):
         reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {"ranges": [rng(0, w)], "booleanRule": {
@@ -26825,14 +24749,10 @@ def style_tracker(ws):
 
 
 TRACKER_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tracker_strikes.json")
-_tracker_wake = asyncio.Event()   # set = a new incident was logged: the tracker is redone right away
+_tracker_wake = asyncio.Event()
 
 
 def tracker_rows(grid) -> list:
-    """[[name, Rope / Prospect, unexcused absences, unexcused late call-outs, strikes, lates, what happens]] from
-    the incident log: unexcused only (a blank Excused? counts as unexcused), one row per person (tags ignored; their
-    roster spelling when they're on it), worst first (strikes, then absences, then lates), then by name.
-    Rope = a rope or an officer (can_mid); everyone else on the roster = Prospect; not on the roster = 'Off roster'."""
     roster = {}
     for sess in SESSIONS:
         try:
@@ -26849,7 +24769,7 @@ def tracker_rows(grid) -> list:
             continue
         when = _acc_date(cell(grid, r, LOG_C))
         if when and when < _one_month_ago(dt.datetime.now(TZ).date(), STRIKE_MONTHS):
-            continue   # (STRIKE_MONTHS old: it doesn't count any more)
+            continue
         k = key(untag(name))
         m = roster.get(k)
         c = counts.setdefault(k, {"name": untag(m["name"]) if m else untag(name), "m": m,
@@ -26879,8 +24799,6 @@ def tracker_levels() -> dict | None:
 
 
 def update_tracker() -> list:
-    """Redoes the tracker (A-G, its header in row 2) from the log if it changed. Returns the rows of everyone who
-    just reached STRIKE_LIMIT strikes. The very first run only remembers where everyone is (no pings for the past)."""
     ws = acc_tab()
     grid = MIRROR.grid(ACC_TAB) or ws.get_all_values()
     rows = tracker_rows(grid)
@@ -26904,14 +24822,12 @@ def update_tracker() -> list:
 
 
 async def tracker_loop():
-    """The tracker follows the log: right after an incident is logged, after a hand edit on the tab, and every 5
-    minutes anyway. Someone reaching STRIKE_YELLOW / STRIKE_RED points pings Superflight Admin in the log."""
     await asyncio.sleep(90)
     while True:
         try:
             async with write_lock:
                 hits = await asyncio.to_thread(update_tracker)
-            try:   # late call-outs set to Excused on the tab by hand: their #accountability-issues post comes down
+            try:
                 for n_, s_, d_ in await asyncio.to_thread(excused_late_callouts):
                     await drop_late_post(n_, s_, d_)
             except Exception as e:
@@ -26929,19 +24845,16 @@ async def tracker_loop():
         _tracker_wake.clear()
         try:
             await asyncio.wait_for(_tracker_wake.wait(), timeout=300)
-            await asyncio.sleep(5)   # (a few edits in a row: one update)
+            await asyncio.sleep(5)
         except asyncio.TimeoutError:
             pass
 
 
 def insert_top(ws, c0: int, width: int, rows: list, top: int = 1):
-    """Puts `rows` in at row index `top` (default 1 = row 2, right under a one-row header) of columns c0..c0+width
-    (the cells below move down - nothing else on the tab moves), with the look and dropdowns of the row that was
-    there."""
     n, sid = len(rows), ws.id
     rng = lambda r0, r1: {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0,
                           "endColumnIndex": c0 + width}
-    ws.spreadsheet.batch_update({"requests": [   # (the tab's own spreadsheet - AL Reqs isn't on SuperFlight's)
+    ws.spreadsheet.batch_update({"requests": [
         {"insertRange": {"range": rng(top, top + n), "shiftDimension": "ROWS"}},
         *[{"copyPaste": {"source": rng(top + n, top + n + 1), "destination": rng(top + i, top + i + 1), "pasteType": t}}
           for i in range(n) for t in ("PASTE_FORMAT", "PASTE_DATA_VALIDATION")]]})
@@ -26950,7 +24863,6 @@ def insert_top(ws, c0: int, width: int, rows: list, top: int = 1):
 
 
 def acc_late_callouts(only_unexcused: bool = True) -> list:
-    """[(row, date, session, name, excused)] - the late call-outs on the Accountability tab, newest first."""
     ws = acc_tab()
     g = ws.get_all_values()
     out = []
@@ -26969,8 +24881,7 @@ def acc_callout_label(x) -> str:
 
 
 def acc_callout_day(x):
-    """The date of a late call-out row (the tab's '11/25/2026'), or None."""
-    m = re.search(r"\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?", str(x[1] or ""))   # ('Wed 11/25/2026' - the weekday too)
+    m = re.search(r"\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?", str(x[1] or ""))
     try:
         return parse_day(m.group(0)) if m else None
     except Exception:
@@ -26978,13 +24889,11 @@ def acc_callout_day(x):
 
 
 def acc_callouts_for(pend: list, name: str, day=None) -> list:
-    """The ones for this person (tags ignored) - on that day if a day is given."""
     k = key(untag(name or ""))
     return [x for x in pend if k and key(untag(x[3])) == k and (day is None or acc_callout_day(x) == day)]
 
 
 def acc_excuse(labels: list, by: str) -> list:
-    """Sets these late call-outs (by label) to Excused - they stop counting as strikes. Returns the labels done."""
     ws = acc_tab()
     pend = {acc_callout_label(x): x for x in acc_late_callouts()}
     done = [l for l in labels if l in pend]
@@ -26996,46 +24905,26 @@ def acc_excuse(labels: list, by: str) -> list:
 
 
 def log_accountability(day: dt.date, sess: str, name: str, what: str, excused: str, by: str) -> int:
-    """A new incident goes in at the TOP (row 2, right under the header) and pushes the older ones down - every
-    incident is kept, so the same person can be on it many times. Returns how many incidents that person has
-    on the tab now (this one included)."""
     ws = acc_tab()
     now = dt.datetime.now(TZ)
     row = [f"{day.month}/{day.day}/{day.year}", sess, name, what, excused, by,
            f"{now.month}/{now.day}/{now.year} {now.hour % 12 or 12}:{now.minute:02d} {'AM' if now.hour < 12 else 'PM'}"]
-    # a new row 2 in the LEFT table only (A-G): the practice attendance table on the right doesn't move. It takes
-    # the look and dropdowns of the row below it; USER_ENTERED makes the dates real dates (sort / filter by date)
     insert_top(ws, LOG_C, len(ACC_HEADERS), [row])
-    nc = col_letter(LOG_C + 2)   # the Name column
-    rows = (ws.batch_get([f"{nc}2:{nc}"]) or [[]])[0]   # (a live read, not the copy)
+    nc = col_letter(LOG_C + 2)
+    rows = (ws.batch_get([f"{nc}2:{nc}"]) or [[]])[0]
     names = [str(r[0]) for r in rows if r]
     _tracker_wake.set() if _main_loop is None else _main_loop.call_soon_threadsafe(_tracker_wake.set)
     return sum(1 for n in names if key(n) == key(name))
 
 
-# ---- Practices (SuperFlight related events): Drill / AL / Joint practices, checked in with a Google Form.
-# The Practices tab holds the practices (one row each: Type, Date, Start, Late after, End - typed by hand, or added
-# with /roster) and, on its right, the log of every Late / Absent (Excused? dropdown for an admin). Check-ins
-# come from the form (its Name dropdown = everyone on the roster, kept current by the bot). A check-in up to the
-# Late time = on time, after it (until End) = late; anyone expected who didn't check in by End = absent.
-# Expected: Drill Practice = the Drill side, AL Practice = the AL side, Joint = everyone (track_of).
-# The Accountability tab's right side has everyone on the roster: expected / attended / late / absent /
-# excused / unexcused / attendance %.
-# No late time: Late after left blank (or an optional event) = no late at all - anyone who checks in before the End
-# is on time (stored as late = end).
-
-
 def late_note(late, end, pre=" (", post=")") -> str:
-    """'(late after 3:35 PM)' - or '' when the event has no late time (late == end)."""
     return "" if late >= end else f"{pre}late after {clock_text(late.time())}{post}"
 
 
-PRACTICE_TAB = "Practices"   # (the first version's own tab - removed once everything is on Accountability)
+PRACTICE_TAB = "Practices"
 PRACTICE_TYPES = ["Drill Practice", "AL Practice", "Joint Practice"]
-# Accountability tab, left to right: A-E the TRACKER (strike points) | G-M SuperFlight incidents | O-U EVENTS (filled
-# in by hand) | W-AF attendance (everyone on the roster) | AH-AM the Late / Absent log (Excused? for an admin)
-LOG_END = LOG_C + len(ACC_HEADERS)   # (one past the log's last column, M)
-EV_C = LOG_END + 1   # O (N = spacer)
+LOG_END = LOG_C + len(ACC_HEADERS)
+EV_C = LOG_END + 1
 EV_HEADERS = ["Event", "Type", "Date", "Start", "Late after", "End", "Status (bot)"]
 EV_NOTES = ["Name of the event (optional) - e.g. 'Practice before the parade'",
             "Drill Practice = the Drill side is expected, AL Practice = the AL side, Joint Practice = everyone",
@@ -27045,26 +24934,23 @@ EV_NOTES = ["Name of the event (optional) - e.g. 'Practice before the parade'",
             "before the End is on time). Optional events never count anyone late",
             "When it's over, like 5:00 PM. Anyone expected who hasn't checked in by now = absent",
             "Filled in by the bot: Upcoming / Open (how many checked in) / Done (on time, late, absent)"]
-ACC_SUM_C = EV_C + len(EV_HEADERS) + 1   # Q (P = spacer)
+ACC_SUM_C = EV_C + len(EV_HEADERS) + 1
 ACC_SUM_HEADERS = ["Name (events)", "Side", "Expected", "Attended", "On time", "Late", "Absent", "Excused",
                    "Unexcused", "Attendance %"]
-PLOG_C = ACC_SUM_C + len(ACC_SUM_HEADERS) + 1   # AB (AA = spacer)
+PLOG_C = ACC_SUM_C + len(ACC_SUM_HEADERS) + 1
 PLOG_HEADERS = ["Date", "Event", "Name", "What", "Excused?", "Checked in"]
 ACC_COLS = PLOG_C + len(PLOG_HEADERS)
 PRACTICE_FORM_ID = os.getenv("PRACTICE_FORM_ID", "").strip()
-PRACTICE_EARLY = dt.timedelta(minutes=60)   # check-ins count from an hour before the start
+PRACTICE_EARLY = dt.timedelta(minutes=60)
 PRACTICE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "practices.json")
 
 
 def practice_tab():
-    """Where events live: the Accountability tab (its event / attendance / log tables are set up the first time)."""
     ws = acc_tab()
     if not _acc_layout.get(ws.id):
         head = ws.row_values(1)
         if (head[EV_C:EV_C + 1] != EV_HEADERS[:1] or head[ACC_SUM_C:ACC_SUM_C + 1] != ACC_SUM_HEADERS[:1]
                 or head[PLOG_C:PLOG_C + 1] != PLOG_HEADERS[:1]):
-            # wipe first ONLY when it's the first version's table at I-R (never typed in) - otherwise just the
-            # headers / look are put back, nothing typed is touched
             style_acc_right(ws, clear_old=head[EV_C:EV_C + 1] == ["Name (practices)"])
         _acc_layout[ws.id] = True
     return ws
@@ -27074,13 +24960,8 @@ _acc_layout = {}
 
 
 def style_acc_right(ws, clear_old: bool = False):
-    """The right side of the Accountability tab: Events (I-O), attendance (Q-Z) and the Late / Absent log (AB-AG) -
-    headers (with notes), dropdowns, a date picker, time formats, colors. Safe to re-run: the right side's own
-    alternating colors / color rules are removed first. clear_old: also wipe H-AG's values and formats first (the
-    first version had the attendance table at I-R)."""
     sid = ws.id
     if clear_old:
-        # (the old I-R table's values, formats, dropdowns go - nothing there was typed by hand)
         book.batch_update({"requests": [{"updateCells": {"range": {
             "sheetId": sid, "startRowIndex": 0, "endRowIndex": ws.row_count, "startColumnIndex": LOG_END,
             "endColumnIndex": min(ws.col_count, ACC_COLS)}, "fields": "userEnteredValue,userEnteredFormat,dataValidation,note"}}]})
@@ -27096,7 +24977,7 @@ def style_acc_right(ws, clear_old: bool = False):
         book.batch_update({"requests": drop})
     if ws.col_count < ACC_COLS:
         ws.add_cols(ACC_COLS - ws.col_count)
-    fit_left_colors(ws)   # (widening the tab stretches the left table's colors - back to A-G)
+    fit_left_colors(ws)
     rows = max(ws.row_count, 500)
     rng = lambda c0, c1, r0=1, r1=None: {"sheetId": sid, "startRowIndex": r0, "endRowIndex": r1 or rows,
                                          "startColumnIndex": c0, "endColumnIndex": c1}
@@ -27130,7 +25011,7 @@ def style_acc_right(ws, clear_old: bool = False):
             "condition": cond, "format": fmt}}}}
     bg = lambda h: {"backgroundColorStyle": {"rgbColor": _rgb(h)}}
     txt = lambda h: {"textFormat": {"bold": True, "foregroundColorStyle": {"rgbColor": _rgb(h)}}}
-    what = a1(1, PLOG_C + 3)[:-1]   # the log's What column letter (AE)
+    what = a1(1, PLOG_C + 3)[:-1]
     pct = ACC_SUM_C + len(ACC_SUM_HEADERS) - 1
     widths = {EV_C - 1: 24, EV_C: 190, EV_C + 1: 115, EV_C + 2: 115, EV_C + 3: 85, EV_C + 4: 85, EV_C + 5: 85,
               EV_C + 6: 270, ACC_SUM_C - 1: 24, ACC_SUM_C: 170, ACC_SUM_C + 1: 60, PLOG_C - 1: 24, PLOG_C: 100,
@@ -27138,7 +25019,6 @@ def style_acc_right(ws, clear_old: bool = False):
               **{c: 75 for c in range(ACC_SUM_C + 2, ACC_SUM_C + len(ACC_SUM_HEADERS))}}
     reqs = [*head(EV_C, len(EV_HEADERS), "0B5345"), *head(ACC_SUM_C, len(ACC_SUM_HEADERS), "5B2C6F"),
             *head(PLOG_C, len(PLOG_HEADERS), "7B241C"),
-            # Events: what to type where (hover notes), dropdown, calendar date picker, times
             {"updateCells": {"range": rng(EV_C, EV_C + len(EV_HEADERS), 0, 1), "rows": [{"values": [
                 {"note": n} for n in EV_NOTES]}], "fields": "note"}},
             dv(EV_C + 1, one_of(PRACTICE_TYPES)), dv(EV_C + 2, {"type": "DATE_IS_VALID"}),
@@ -27154,7 +25034,6 @@ def style_acc_right(ws, clear_old: bool = False):
                 "fields": "userEnteredFormat(horizontalAlignment,textFormat)"}},
             *[rule(EV_C + 6, EV_C + 7, {"type": "TEXT_CONTAINS", "values": [{"userEnteredValue": w}]}, bg(c))
               for w, c in (("Done", "D9EAD3"), ("Open", "FFF2CC"), ("⚠️", "F4CCCC"))],
-            # attendance: names left, % as a percent (red under 80%, green from 90%)
             {"repeatCell": {"range": rng(ACC_SUM_C, ACC_SUM_C + 1), "cell": {"userEnteredFormat": {
                 "horizontalAlignment": "LEFT", "textFormat": {"bold": True, "fontSize": 10}}},
                 "fields": "userEnteredFormat(horizontalAlignment,textFormat)"}},
@@ -27164,7 +25043,6 @@ def style_acc_right(ws, clear_old: bool = False):
             rule(pct, pct + 1, {"type": "NUMBER_LESS", "values": [{"userEnteredValue": "0.8"}]}, {**bg("F8D7DA"), **txt("8B1A1A")}),
             rule(pct, pct + 1, {"type": "NUMBER_GREATER_THAN_EQ", "values": [{"userEnteredValue": "0.9"}]},
                  {**bg("D9EAD3"), **txt("1E7B34")}),
-            # log: Late / Absent tinted, Excused green / Unexcused red, names left
             dv(PLOG_C + 3, one_of(["Late", "Absent"])), dv(PLOG_C + 4, one_of(ACC_EXCUSED)),
             {"repeatCell": {"range": rng(PLOG_C + 1, PLOG_C + 3), "cell": {"userEnteredFormat": {
                 "horizontalAlignment": "LEFT"}}, "fields": "userEnteredFormat.horizontalAlignment"}},
@@ -27182,8 +25060,6 @@ def style_acc_right(ws, clear_old: bool = False):
 
 
 def drop_old_practice_tab() -> bool:
-    """The first version's separate Practices tab goes once everything is on Accountability - only if nothing was
-    ever typed in it. Returns True if it deleted it."""
     ws = _find_tab(PRACTICE_TAB)
     if not ws or any(any(str(v).strip() for v in r) for r in ws.get_all_values()[1:]):
         return False
@@ -27193,7 +25069,6 @@ def drop_old_practice_tab() -> bool:
 
 
 def parse_clock(text: str):
-    """'3:30 PM', '3:30:00 PM', '15:30', '3pm' -> a time, or None."""
     t = (text or "").strip().lower().replace(".", "")
     m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm|a|p)?", t)
     if not m:
@@ -27213,8 +25088,6 @@ def clock_text(t) -> str:
 
 
 def practice_events() -> list:
-    """Every event row (Accountability I-O): {row, name, type, date, start, late, end (datetimes), status, key,
-    label, err}."""
     g = practice_tab().get_all_values()
     out = []
     for r in range(1, len(g)):
@@ -27222,12 +25095,12 @@ def practice_events() -> list:
         if not any(vals[:6]):
             continue
         name, typ, ds, st, lt, en, status = vals
-        if not any(vals[1:6]):   # just a name typed so far - nothing to say yet
+        if not any(vals[1:6]):
             continue
         ev = {"row": r, "name": name.strip(), "type": typ, "status": status, "err": "",
-              "optional": "optional" in name.lower()}   # ('(optional)' in the name: nobody is marked absent)
-        d = parse_day(re.sub(r"^[A-Za-z]+,?\s+", "", ds))   # ('Wed 11/18/2026' -> '11/18/2026')
-        if not lt.strip() or ev["optional"]:   # no late time: late = end (everyone who checks in is on time)
+              "optional": "optional" in name.lower()}
+        d = parse_day(re.sub(r"^[A-Za-z]+,?\s+", "", ds))
+        if not lt.strip() or ev["optional"]:
             lt = en
         ts = [parse_clock(x) for x in (st, lt, en)]
         if typ not in PRACTICE_TYPES:
@@ -27250,7 +25123,6 @@ def practice_events() -> list:
 
 
 def practices_db() -> dict:
-    """{event key: {label, type, date, expected, on_time, late, absent}} - finished practices."""
     try:
         with open(PRACTICE_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -27267,7 +25139,6 @@ EXCUSED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "event_e
 
 
 def event_excused() -> dict:
-    """{event key: [roster keys excused for it]} - set with /event → Excuse (before or after the event)."""
     try:
         with open(EXCUSED_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -27281,7 +25152,6 @@ def save_event_excused(d: dict):
 
 
 def roster_people(data) -> dict:
-    """key -> roster entry (Morning first) for everyone on either roster."""
     out = {}
     for sess in SESSIONS:
         for m in data[sess][1].roster if sess in data else []:
@@ -27290,7 +25160,6 @@ def roster_people(data) -> dict:
 
 
 def form_label(m: dict, certs_: "Certs") -> str:
-    """The form's Name option: 'McClain [Y] · Yellow Rope', 'Kempski · AL Prospective (C)'."""
     role = m["role"] or ""
     base = re.sub(r"\s*\[[^\]]*\]", "", role).strip()
     if base in ("AL Prospective", "Drill Prospective"):
@@ -27300,7 +25169,6 @@ def form_label(m: dict, certs_: "Certs") -> str:
 
 
 def label_key(label: str) -> str:
-    """The roster key from a form answer ('McClain [Y] · Yellow Rope' -> 'mcclain')."""
     return key((label or "").split(" · ")[0])
 
 
@@ -27325,9 +25193,6 @@ def forms_call(method: str, path: str, **kw):
 
 
 def sync_form_names() -> str | None:
-    """The form's Name dropdown = everyone on the roster, with their rope / cert ('McClain [Y] · Yellow Rope').
-    Someone taken off the roster drops off it; a rope / cert change shows up. Only writes when the list changed.
-    No Name dropdown on the form yet: one is added at the top. Returns a note when it changed something."""
     data = recent_all()
     people = roster_people(data)
     if len(people) < 10:
@@ -27368,7 +25233,6 @@ def name_question_id() -> str | None:
 
 
 def form_checkins(since: dt.datetime) -> list:
-    """[(time, roster key)] for every form response since `since` (oldest first)."""
     qid = name_question_id()
     if not qid:
         return []
@@ -27397,19 +25261,13 @@ def expected_for(ptype: str, people: dict) -> set:
 
 
 def run_practices(now=None, checkins=None) -> list:
-    """Every minute: practice Status kept current (Upcoming / Open - n checked in / Done), and a practice whose End
-    has passed is closed: on time / late from the form, absent = expected and no check-in. Lates and absences go
-    in the Practices log (Excused? = Unexcused until an admin changes it). Then the attendance table on the
-    Accountability tab is rewritten if anything in it changed. Returns notes for the log channel."""
     now = now or dt.datetime.now(TZ)
     ws = practice_tab()
     evs = practice_events()
     db, notes, status_w, log_rows = practices_db(), [], [], []
-    # closed = Done AND its record is there (a Done practice whose Type / Date / times were edited afterwards, or
-    # whose record was lost, is closed again with what's on the sheet now)
     closed = lambda e: e["status"].startswith("✅") and e.get("key") in db
     todo = [e for e in evs if not e["err"] and not closed(e) and now >= e["start"] - PRACTICE_EARLY]
-    if todo and checkins is None:   # the form's check-ins + the Discord Check in button's
+    if todo and checkins is None:
         since = min(e["start"] for e in todo) - PRACTICE_EARLY
         checkins = sorted(([] if FORM_RETIRED else form_checkins(since)) + discord_checkins(since))
     data = recent_all()
@@ -27417,7 +25275,7 @@ def run_practices(now=None, checkins=None) -> list:
     live = [e for e in evs if not e["err"]]
     exp_of = {e["key"]: expected_for(e["type"], people) for e in live}
     win = lambda e, t: e["start"] - PRACTICE_EARLY <= t <= e["end"]
-    g = ws.get_all_values()   # (already in the log: label, name, what - never logged twice)
+    g = ws.get_all_values()
     logged = {(cell(g, r, PLOG_C + 1), key(cell(g, r, PLOG_C + 2)), cell(g, r, PLOG_C + 3)) for r in range(1, len(g))}
     for e in evs:
         if e["err"]:
@@ -27431,7 +25289,6 @@ def run_practices(now=None, checkins=None) -> list:
             for t, k in checkins or []:
                 if not win(e, t) or k not in people:
                     continue
-                # practices at the same time: a check-in counts for the one(s) they're expected at
                 both = [o for o in live if win(o, t)]
                 if len(both) > 1 and k not in exp_of[e["key"]] and any(k in exp_of[o["key"]] for o in both):
                     continue
@@ -27441,14 +25298,14 @@ def run_practices(now=None, checkins=None) -> list:
             if now < e["end"]:
                 want = f"🟢 Open: {len(first)} checked in ({len(late)} late)"
             else:
-                if e.get("optional"):   # optional: whoever came counts as there - nobody absent or late
+                if e.get("optional"):
                     on_time, late = set(first), set()
                 expected = set(first) if e.get("optional") else expected_for(e["type"], people) | set(first)
                 absent = expected - set(first)
                 db[e["key"]] = {"label": e["label"], "type": e["type"], "date": e["date"].isoformat(),
                                 "expected": sorted(expected), "on_time": sorted(on_time), "late": sorted(late),
                                 "absent": sorted(absent)}
-                exc = set(event_excused().get(e["key"], []))   # excused ahead of time with /event
+                exc = set(event_excused().get(e["key"], []))
                 ex = lambda k: "Excused" if k in exc else "Unexcused"
                 for k in sorted(late, key=lambda k: people[k]["name"].lower()):
                     if (e["label"], k, "Late") not in logged:
@@ -27464,7 +25321,7 @@ def run_practices(now=None, checkins=None) -> list:
             status_w.append({"range": a1(e["row"], EV_C + len(EV_HEADERS) - 1), "values": [[want]]})
     if db != practices_db():
         save_practices_db(db)
-    if log_rows:   # newest at the top of the log
+    if log_rows:
         insert_top(ws, PLOG_C, len(PLOG_HEADERS), log_rows)
     if status_w:
         ws.batch_update(status_w, value_input_option="RAW")
@@ -27473,9 +25330,6 @@ def run_practices(now=None, checkins=None) -> list:
 
 
 def write_practice_summary(people: dict, db: dict, evs: list):
-    """The right side of the Accountability tab: everyone on the roster, with their practice attendance. Counts
-    only practices still on the Practices tab (delete a row there = it no longer counts). Excused / Unexcused come
-    from the Practices log's Excused? column. Attendance % = attended / (expected - excused absences)."""
     live = {e["key"] for e in evs if not e["err"]}
     recs = [r for k, r in db.items() if k in live]
     labels = {r["label"] for r in recs}
@@ -27507,15 +25361,10 @@ def write_practice_summary(people: dict, db: dict, evs: list):
     if [r for r in cur if any(r)] == want:
         return
     blank = max(0, len([r for r in cur if any(r)]) - len(want))
-    # USER_ENTERED: the counts are numbers and '92%' a real percent (sorts / filters properly)
     ws.update(values=want + [[""] * width] * blank, range_name=a1(0, ACC_SUM_C), value_input_option="USER_ENTERED")
 
 
 def fit_left_colors(ws, drop_right_bands: bool = False) -> int:
-    """The Accountability tab's LEFT table colors (alternating rows, the Late / No show / Late call-out row tints)
-    stay inside A-G: widening the tab stretched them over the practice table on the right. Their ranges are
-    trimmed back (the rules themselves are kept). drop_right_bands: also remove alternating colors that sit only on
-    the right (before the practice table puts its own on). Returns how many it fixed."""
     n = LOG_END
     meta = book.fetch_sheet_metadata(params={"fields": "sheets(properties(sheetId),bandedRanges(bandedRangeId,range),"
                                                        "conditionalFormats)"})
@@ -27542,23 +25391,18 @@ def fit_left_colors(ws, drop_right_bands: bool = False) -> int:
     return len(fix)
 
 
-_practice_wake = asyncio.Event()   # set = check the events now (a sheet edit, an event added)
+_practice_wake = asyncio.Event()
 
 
 def form_open() -> bool:
-    """Is the practice form published and accepting responses (the QR code link works)?"""
     st = (forms_call("GET", "").get("publishSettings") or {}).get("publishState") or {}
     return bool(st.get("isPublished", True) and st.get("isAcceptingResponses", True))
 
 
 async def practices_loop():
-    """Every minute: the form's Name list follows the roster, and the practices are checked / closed. Every 30
-    minutes: the form is still published and taking responses (otherwise the QR code check-ins fail) - if not,
-    Superflight Admin is pinged (at most every 6 hours)."""
     await asyncio.sleep(70)
     last_open_check = 0.0
-    try:   # once at startup: the tables are set up, the left table's colors stay on the left (A-G), the first
-        # version's empty Practices tab goes
+    try:
         async with write_lock:
             await asyncio.to_thread(practice_tab)
             fixed = await asyncio.to_thread(lambda: fit_left_colors(acc_tab()))
@@ -27568,7 +25412,7 @@ async def practices_loop():
             print(f"{ACC_TAB}: {fixed} color range(s) trimmed back to the left table")
     except Exception as e:
         await alert(f"Setting up the events part of the {ACC_TAB} tab failed", e)
-    try:   # #check-in made now (not first at an event's open, so a problem shows up early)
+    try:
         await checkin_channel()
     except Exception as e:
         await alert(f"Making the #{CHECKIN_CHANNEL} channel failed", e)
@@ -27585,7 +25429,7 @@ async def practices_loop():
                                      "QR code won't work. Open the form → Publish (and turn on Accepting responses).",
                                      ping_admin=True)
         except Exception as e:
-            if time.time() - _forms["warned"] > 6 * 3600:   # (a form problem is said at most every 6 hours)
+            if time.time() - _forms["warned"] > 6 * 3600:
                 _forms["warned"] = time.time()
                 await alert("Updating the practice form's Name list failed", e)
         try:
@@ -27596,20 +25440,19 @@ async def practices_loop():
         except Exception as e:
             await alert("Checking the practices failed", e)
             await asyncio.sleep(240)
-        try:   # #check-in: an event's Check in button + code while it's open, gone when it ends
+        try:
             await checkin_lifecycle()
         except Exception as e:
             await alert("Opening / closing event check-in failed", e)
-        try:   # every minute - or right after the Accountability tab is edited / an event is added
+        try:
             await asyncio.wait_for(_practice_wake.wait(), 60)
-            await asyncio.sleep(3)   # (let a few quick edits land together)
+            await asyncio.sleep(3)
         except asyncio.TimeoutError:
             pass
         _practice_wake.clear()
 
 
 async def add_practice(inter: discord.Interaction, ptype: str, v: dict):
-    """/roster → Practice: a new row on the Practices tab (the sheet is what counts - it can be edited there)."""
     d = parse_day(v["date"])
     no_late = v.get("optional") or not (v.get("late") or "").strip()
     ts = [parse_clock(v[k]) for k in (("start", "end", "end") if no_late else ("start", "late", "end"))]
@@ -27632,14 +25475,13 @@ async def add_practice(inter: discord.Interaction, ptype: str, v: dict):
                 clock_text(ts[2])]
         rng_ = f"{a1(row, EV_C)}:{a1(row, EV_C + len(vals) - 1)}"
         await asyncio.to_thread(lambda: ws.update(values=[vals], range_name=rng_, value_input_option="USER_ENTERED"))
-        # read it straight back from Google: anything that didn't land is written again
         back = (await asyncio.to_thread(lambda: ws.get(rng_)) or [[]])[0]
         back += [""] * (len(vals) - len(back))
         missing = [EV_HEADERS[i] for i, x in enumerate(vals) if x and not str(back[i]).strip()]
         if missing:
             await asyncio.to_thread(lambda: ws.update(values=[vals], range_name=rng_, value_input_option="USER_ENTERED"))
             print("add_practice: re-wrote missing", missing)
-    _practice_wake.set()   # its Status right away
+    _practice_wake.set()
     what = f"{name} ({ptype})" if name else ptype
     msg = (f"🏃 **{what}** added: {day_text(d)}, {clock_text(ts[0])} ("
            + ("no late time" if no_late else f"late after {clock_text(ts[1])}") + f", ends "
@@ -27650,13 +25492,11 @@ async def add_practice(inter: discord.Interaction, ptype: str, v: dict):
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
-# ---- /event: add an event, remove one, excuse someone for one (before or after it), see the check-in code
 EXCUSE_ADD, EXCUSE_REMOVE = "Excuse them", "Take the excuse away"
 EV_REQUIRED, EV_OPTIONAL = "Required (absences count)", "Optional (nobody marked absent or late)"
 
 
 def event_choices() -> dict:
-    """{dropdown label: event} for the events on the sheet, newest first (25 at most)."""
     icon = lambda e: "✅" if e["status"].startswith("✅") else "🟢" if e["status"].startswith("🟢") else "⏳"
     out = {}
     for e in sorted((e for e in practice_events() if not e["err"]), key=lambda e: e["start"], reverse=True)[:25]:
@@ -27679,15 +25519,13 @@ async def remove_event(inter: discord.Interaction, e: dict):
         d = event_excused()
         if d.pop(e["key"], None) is not None:
             await asyncio.to_thread(save_event_excused, d)
-    _practice_wake.set()   # (its check-in closes and it drops out of the attendance numbers right away)
+    _practice_wake.set()
     msg = f"➖ Event removed: **{e['label']}** (row {r + 1} on {ACC_TAB}) - it no longer counts for attendance"
     await inter.followup.send("✅ " + msg, ephemeral=True)
     await log_change(f"{msg}, by {inter.user.display_name}")
 
 
 async def excuse_for_event(inter: discord.Interaction, act: str, e: dict, who: str):
-    """Excuse someone for an event (or take it away). Before it closes: their late / absence goes in the log as
-    Excused when it does. After: their row(s) in the log change now."""
     await inter.response.defer(ephemeral=True)
     data = await asyncio.to_thread(load_all)
     people = roster_people(data)
@@ -27739,7 +25577,7 @@ async def event_cmd(inter: discord.Interaction, name: str | None = None):
     async def add_(i):
         async def go(b, v):
             ptype = v["type"]
-            opt = v.get("need") == EV_OPTIONAL   # (optional: nobody late, so no Late after box)
+            opt = v.get("need") == EV_OPTIONAL
             await b.response.send_modal(Form(f"Add a {ptype}"[:45], [
                 ftext("name", "Event name (optional)", required=False, help="e.g. Practice before the parade"),
                 ftext("date", "Date (like 11/18)"),
@@ -27789,14 +25627,10 @@ async def event_cmd(inter: discord.Interaction, name: str | None = None):
         "🔑 Check-in code (open events)": codes_}, "/event")
 
 
-# ---- Discord check-in (trying out): a 'Check in' button instead of picking a name on the form. Who it is comes
-# from the Discord account (linked with /iam), so nobody can check someone else in. 'checkin:test' only says what
-# would be recorded; 'checkin:live' records it (counted by run_practices like a form check-in).
 DISCORD_CHECKINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "discord_checkins.json")
 
 
 def discord_checkins(since: dt.datetime) -> list:
-    """[(time, roster key)] of Discord check-ins since `since`."""
     try:
         with open(DISCORD_CHECKINS_FILE, encoding="utf-8") as f:
             rows = json.load(f)
@@ -27818,18 +25652,13 @@ def record_discord_checkin(k: str, when: dt.datetime):
         json.dump(rows, f)
 
 
-# Each event: while it's open (an hour before Start until End) #check-in has its own Check in button, and the
-# Superflight Admins are DMed its 4-digit code to show / say at the event. The button asks for the code - right =
-# whoever pressed it is checked in (their linked Discord account, never anyone else); 5 wrong tries = locked out of
-# that event. At End the button is deleted and the code dies - nothing from one event works for the next.
 CHECKIN_CHANNEL = os.getenv("CHECKIN_CHANNEL", "check-in").strip()
 CHECKIN_STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "checkin_events.json")
 CHECKIN_TRIES = 5
-FORM_RETIRED = True   # the Google Form isn't used for check-ins any more (Discord + code instead)
+FORM_RETIRED = True
 
 
 def checkin_state() -> dict:
-    """{event id: {key, label, code, start, late, end, channel, message, tries: {discord id: n}, closed}}."""
     try:
         with open(CHECKIN_STATE_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -27848,9 +25677,6 @@ def event_id(ev_key: str) -> str:
 
 
 async def checkin_try(uid: int, me: str, eid: str, code: str) -> tuple:
-    """One check-in attempt for an event (the #check-in button and the website both use this): the event must be
-    open, the 4-digit code right (CHECKIN_TRIES wrong tries per person and event), not checked in already.
-    Returns (ok, message)."""
     when = dt.datetime.now(TZ)
     d = checkin_state()
     s = d.get(eid or "")
@@ -27877,7 +25703,6 @@ async def checkin_try(uid: int, me: str, eid: str, code: str) -> tuple:
 
 
 def open_checkins() -> list:
-    """[{eid, label, late, end}] - events whose check-in is open right now."""
     now = dt.datetime.now(TZ)
     return [{"eid": eid, "label": s["label"],
              "late": late_note(dt.datetime.fromisoformat(s["late"]), dt.datetime.fromisoformat(s["end"]), "", ""),
@@ -27887,7 +25712,6 @@ def open_checkins() -> list:
 
 
 class CheckInButton(discord.ui.DynamicItem[discord.ui.Button], template=r"checkin:(?P<mode>ev|test|live)(?::(?P<eid>[0-9a-f]+))?"):
-    """✅ Check in for one event (#check-in): asks for the event's code, then checks in whoever pressed it."""
 
     def __init__(self, mode: str = "ev", eid: str | None = None):
         super().__init__(discord.ui.Button(label="Check in", emoji="✅", style=discord.ButtonStyle.success,
@@ -27925,27 +25749,21 @@ class CheckInButton(discord.ui.DynamicItem[discord.ui.Button], template=r"checki
             ftext("code", "Event code (4 digits)", help="The code shown / said at the event")], submit, "check-in"))
 
 
-
 def checkin_overwrites(guild, visible: bool) -> dict:
-    """#check-in's permissions: members only see it while an event's check-in is open (never post in it);
-    Superflight Admins and the bot always see it."""
     ow = {guild.default_role: discord.PermissionOverwrite(view_channel=visible, send_messages=False,
                                                           add_reactions=False, create_public_threads=False,
                                                           create_private_threads=False),
           guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, manage_messages=True)}
-    for admin in roles_named(guild, ADMIN_ROLE):   # (every 'SuperFlight Admin' role, any capitalization)
+    for admin in roles_named(guild, ADMIN_ROLE):
         ow[admin] = discord.PermissionOverwrite(view_channel=True)
     return ow
 
 
 def roles_named(guild, name: str) -> list:
-    """Every role with this name, ignoring capitalization (the server has two 'SuperFlight Admin' roles - an
-    exact-case lookup for 'Superflight Admin' found neither, so on 11/18 the check-in code was DMed to nobody)."""
     return [r for r in guild.roles if r.name.strip().lower() == name.strip().lower()] if guild else []
 
 
 def role_members(guild, name: str) -> list:
-    """Everyone with any role of that name (each person once)."""
     seen = {}
     for r in roles_named(guild, name):
         for m in r.members:
@@ -27954,15 +25772,13 @@ def role_members(guild, name: str) -> list:
 
 
 async def checkin_channel():
-    """#check-in: hidden from members except while an event's check-in is open, nobody but the bot posts in it.
-    Made the first time it's needed (hidden)."""
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
     if not guild:
         return None
     ch = find_channel(guild, CHECKIN_CHANNEL)
     if ch:
         return ch
-    near = find_channel(guild, NOTICE_CHANNEL)   # (same category as #accountability-issues)
+    near = find_channel(guild, NOTICE_CHANNEL)
     ch = await guild.create_text_channel(
         f"┆{CHECKIN_CHANNEL}", category=near.category if near else None,
         topic="At an event: tap Check in on that event's message and type the code shown there.",
@@ -27973,7 +25789,6 @@ async def checkin_channel():
 
 
 async def set_checkin_visible(ch, visible: bool):
-    """Shows / hides #check-in for members (only writes when it's different)."""
     cur = ch.overwrites_for(ch.guild.default_role).view_channel
     if bool(cur) != visible:
         await ch.edit(overwrites=checkin_overwrites(ch.guild, visible),
@@ -27981,8 +25796,6 @@ async def set_checkin_visible(ch, visible: bool):
 
 
 async def checkin_lifecycle():
-    """Every minute (after run_practices): an event that just opened gets its Check in message in #check-in and its
-    code DMed to the Superflight Admins; an event that ended (or was deleted from the sheet) loses its message."""
     now = dt.datetime.now(TZ)
     evs = await asyncio.to_thread(practice_events)
     live = {event_id(e["key"]): e for e in evs if not e["err"]}
@@ -28001,14 +25814,14 @@ async def checkin_lifecycle():
                             + (f"(late after **{clock_text(e['late'].time())}**)" if e["late"] < e["end"]
                                else "(no late time)") + ".\nTap **Check in** and type the code "
                             "shown at the event.", view=v)
-        await set_checkin_visible(ch, True)   # members can see the channel now (before anyone gets the code)
+        await set_checkin_visible(ch, True)
         d[eid] = {"key": e["key"], "label": e["label"], "code": code, "start": e["start"].isoformat(),
                   "late": e["late"].isoformat(), "end": e["end"].isoformat(), "channel": ch.id, "message": msg.id,
                   "tries": {}, "closed": False}
         changed = True
         sent = 0
         for mem in role_members(ch.guild, ADMIN_ROLE):
-            try:   # one clean message to screenshot / share: Event Check In and the code
+            try:
                 await mem.send(f"# Event Check In\n# {code}")
                 await mem.send(f"-# {e['label']} · open until {clock_text(e['end'].time())}"
                                f"{late_note(e['late'], e['end'])}. People tap Check in in {ch.mention} and type this "
@@ -28018,7 +25831,7 @@ async def checkin_lifecycle():
                 pass
         await log_change(f"📍 Check-in open for **{e['label']}** in {ch.mention}, code DMed to {sent} "
                          f"{ADMIN_ROLE}" + ("" if sent else " ⚠️ (nobody could be DMed!)"), ping_admin=not sent)
-    for eid, s in d.items():   # ended, or the event was taken off the sheet: the button goes
+    for eid, s in d.items():
         if s.get("closed"):
             continue
         e = live.get(eid)
@@ -28036,35 +25849,26 @@ async def checkin_lifecycle():
         d.pop(eid)
     if changed or old:
         save_checkin_state(d)
-    # members only see #check-in while some event's check-in is open
     ch = await checkin_channel()
     if ch:
         await set_checkin_visible(ch, any(not s.get("closed") for s in d.values()))
 
 
-# ---- Rooms (Manor / Floor / Bay) and Bracer Forge.
-# The Rooms tab: one row per person on the roster - Name, Manor (Smith / Holbrook), Floor (1-3), Bay (A-D); kept in step
-# with the roster (new people added, people taken off removed, names follow the roster's spelling). Filled by the
-# 'Add me to the roster' form, /roster → Trainee → Add, the Room panel ('Update my room info'), /roster → Room info,
-# or by hand.
-# The Bracer Forge tab: one row per Forge (Date, Manor - Smith / Holbrook / Both, Floor, Bays). Everyone living there
-# has the Forge brief on the AFTERNOON of the duty day before - the bot ticks Skipping for them on that day's
-# Afternoon roster as soon as its tab is made (before the 6 PM auto-assign), once.
-BFI_TAB = "Bracer Forge Info"   # one tab: A-D everyone's room | F-K the Forge schedule
-OLD_BF_TABS = ("Bracer Brief Info", "Bracer Forge", "Rooms")   # (the first version's separate tabs - merged in)
+BFI_TAB = "Bracer Forge Info"
+OLD_BF_TABS = ("Bracer Brief Info", "Bracer Forge", "Rooms")
 ROOMS_TAB = BFI_TAB
 ROOM_HEADERS = ["Name", "Manor", "Floor", "Bay"]
-BF_C = len(ROOM_HEADERS) + 1   # F (E = spacer)
+BF_C = len(ROOM_HEADERS) + 1
 MANORS = ["Smith", "Holbrook"]
 FLOORS = ["1", "2", "3"]
 BAYS = ["A", "B", "C", "D"]
-ROOM_CHOICES = [f"{m} · Floor {f} · Bay {b}" for m in MANORS for f in FLOORS for b in BAYS]   # 24 - one dropdown
+ROOM_CHOICES = [f"{m} · Floor {f} · Bay {b}" for m in MANORS for f in FLOORS for b in BAYS]
 BF_TAB = "Bracer Forge"
 BF_HEADERS = ["Date", "Manor", "Floor", "Bays", "Brief (bot)", "Who (bot)"]
 BF_MANORS = ["Smith", "Holbrook", "Both"]
 BF_BAYS = ["A & B", "C & D", "A", "B", "C", "D", "All"]
 BF_DONE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bracer_forge_done.json")
-BF_NOVEMBER_2026 = [   # from the November 2026 calendar (0510 Bracer Forge)
+BF_NOVEMBER_2026 = [
     ("11/2/2026", "Smith", "3", "A & B"), ("11/3/2026", "Both", "1", "C"), ("11/4/2026", "Both", "2", "C"),
     ("11/5/2026", "Both", "3", "C"), ("11/9/2026", "Holbrook", "1", "A & B"), ("11/10/2026", "Holbrook", "2", "A & B"),
     ("11/12/2026", "Smith", "1", "A & B"), ("11/13/2026", "Smith", "2", "A & B"), ("11/16/2026", "Smith", "3", "A & B"),
@@ -28079,15 +25883,11 @@ def room_text(r: dict | None) -> str:
 
 
 def parse_room_choice(v: str | None):
-    """'Smith · Floor 3 · Bay A' -> ('Smith', '3', 'A'), or None."""
     m = re.fullmatch(r"(\w+) · Floor (\d) · Bay ([A-D])", (v or "").strip())
     return (m.group(1), m.group(2), m.group(3)) if m else None
 
 
 def bfi_tab():
-    """The Bracer Forge Info tab: A-D everyone's Name / Manor / Floor / Bay, F-K the Forge schedule (Date, Manor,
-    Floor, Bays, Brief (bot), Who (bot)). Made the first time - anything in the first version's separate tabs is
-    carried over (then those go); otherwise the schedule is prefilled with November 2026."""
     ws = _tabs.get(BFI_TAB) or _find_tab(BFI_TAB)
     if ws:
         _tabs[BFI_TAB] = ws
@@ -28151,19 +25951,17 @@ def bfi_tab():
                                                    "endIndex": c + 1}, "properties": {"pixelSize": w},
                                          "fields": "pixelSize"}} for c, w in enumerate(widths)]]})
     _tabs[BFI_TAB] = ws
-    for old in old_tabs:   # carried over - the separate tabs go
+    for old in old_tabs:
         book.del_worksheet(old)
         forget_tab(old.title)
     return ws
 
 
-BF_SWITCH_C = BF_C + len(BF_HEADERS) + 1   # M (L = spacer): 'Bracer Forge on?' header, the checkbox under it
+BF_SWITCH_C = BF_C + len(BF_HEADERS) + 1
 BF_SWITCH_HEAD = "Bracer Forge on?"
 
 
 def bf_switch(ws, g) -> bool:
-    """The on / off checkbox (M2) on Bracer Forge Info: True = Bracer Forge briefs are marked. Put there the first
-    time - OFF (they were paused when it was added) - without stretching the tables' colors over it."""
     if cell(g, 0, BF_SWITCH_C) == BF_SWITCH_HEAD:
         return str(cell(g, 1, BF_SWITCH_C)).strip().upper() == "TRUE"
     sid, last = ws.id, BF_C + len(BF_HEADERS)
@@ -28205,7 +26003,6 @@ def bf_tab():
 
 
 def load_rooms() -> dict:
-    """{roster key: {row, name, manor, floor, bay}} from Bracer Forge Info (A-D)."""
     g = rooms_tab().get_all_values()
     out = {}
     for r in range(1, len(g)):
@@ -28217,10 +26014,8 @@ def load_rooms() -> dict:
 
 
 def sync_rooms() -> list:
-    """The Rooms tab follows the roster: everyone on it has a row (new people added at the bottom), people taken off
-    the roster lose theirs, names follow the roster's spelling. Returns notes (empty = nothing changed)."""
     names = roster_names(recent_all())
-    if len(names) < 10:   # (the roster didn't read properly - leave it)
+    if len(names) < 10:
         return []
     ws = rooms_tab()
     g = ws.get_all_values()
@@ -28232,7 +26027,7 @@ def sync_rooms() -> list:
             fix.append({"range": a1(r, 0), "values": [[names[k]]]})
     if fix:
         ws.batch_update(fix, value_input_option="RAW")
-    if gone:   # their A-D cells out, bottom up (the Forge schedule on the right never moves)
+    if gone:
         book.batch_update({"requests": [{"deleteRange": {"range": {"sheetId": ws.id, "startRowIndex": r,
                                                                    "endRowIndex": r + 1, "startColumnIndex": 0,
                                                                    "endColumnIndex": len(ROOM_HEADERS)},
@@ -28249,8 +26044,6 @@ def sync_rooms() -> list:
 
 
 def set_room(name: str, manor: str, floor: str, bay: str) -> str:
-    """Writes someone's Manor / Floor / Bay on the Rooms tab (adds their row if it isn't there yet). Returns the
-    roster name used."""
     names = roster_names(recent_all())
     n = names.get(key(name), name)
     ws = rooms_tab()
@@ -28262,7 +26055,6 @@ def set_room(name: str, manor: str, floor: str, bay: str) -> str:
 
 
 async def save_room(inter: discord.Interaction, who: str, choice: str | None, self_: bool):
-    """A room form, sent: writes it (the interaction isn't answered yet)."""
     room = parse_room_choice(choice)
     if not room:
         return await inter.response.send_message("Pick your manor, floor and bay from the list.", ephemeral=True)
@@ -28275,7 +26067,6 @@ async def save_room(inter: discord.Interaction, who: str, choice: str | None, se
 
 
 def bf_brief_day(d: dt.date) -> dt.date:
-    """The duty day before a Forge day: the weekday before it that isn't a skipped day (no SuperFlight)."""
     b = d - dt.timedelta(days=1)
     for _ in range(14):
         if is_march_day(b):
@@ -28285,7 +26076,6 @@ def bf_brief_day(d: dt.date) -> dt.date:
 
 
 def bf_rows() -> list:
-    """Every Forge row: {row, date, manors, floor, bays, brief, err, who_cell, brief_cell}."""
     g = bf_tab().get_all_values()
     out = []
     for r in range(1, len(g)):
@@ -28314,9 +26104,6 @@ def bf_rows() -> list:
 
 
 def bf_undo(done: set, rd: dt.date, tabs: dict) -> list:
-    """Bracer Forge is off: every Skipping tick the bot set for a brief that's today or later comes off again (on
-    today's Afternoon or the next day's), and it's forgotten - so turning it back on starts clean. Past briefs are
-    left alone. `done` is changed in place. Returns notes."""
     gone, out = [], []
     for item in sorted(done):
         ds, k = item.split("|", 1)
@@ -28343,10 +26130,6 @@ def bf_undo(done: set, rd: dt.date, tabs: dict) -> list:
 
 
 def run_bracer_forge(now=None) -> list:
-    """Every few minutes: each Forge's brief day gets its people marked Skipping on that day's AFTERNOON roster -
-    on the next day's tab as soon as it's made (before the 6 PM auto-assign), or on today's if the Forge was added
-    late. Each person once per Forge (an admin can untick them and it stays unticked). The tab's Brief / Who
-    columns are kept current. Returns notes for the log channel."""
     now = now or dt.datetime.now(TZ)
     try:
         with open(BF_DONE_FILE, encoding="utf-8") as f:
@@ -28359,8 +26142,8 @@ def run_bracer_forge(now=None) -> list:
     tabs = next_tabs()
     rd, notes, writes = roster_day(now), [], []
     ws = bf_tab()
-    on = bf_switch(ws, ws.get_all_values())   # the 'Bracer Forge on?' checkbox (M2) - off = paused, nobody marked
-    if not on and done:   # off: Skipping ticks the bot set itself for today or later are taken back
+    on = bf_switch(ws, ws.get_all_values())
+    if not on and done:
         notes += bf_undo(done, rd, tabs)
     for e in bf_rows():
         if e["err"]:
@@ -28372,8 +26155,6 @@ def run_bracer_forge(now=None) -> list:
                           and x["bay"] in e["bays"]), key=lambda x: x["name"].lower())
             on_aft = [x for x in who if aft and key(x["name"]) in aft.by_key]
             todo = [x["name"] for x in on_aft if f"{e['date'].isoformat()}|{key(x['name'])}" not in done]
-            # only BEFORE that day's 6 PM auto-fill (the evening before), on its next-day tab - a roster that's
-            # already filled / posted is never changed behind anyone's back: Superflight Admin is told instead
             cutoff = dt.datetime.combine(b - dt.timedelta(days=1), NEXT_PANEL_CLOSE, tzinfo=TZ)
             title = tabs["Afternoon"][0].title if "Afternoon" in tabs and tabs["Afternoon"][1] == b else None
             if todo and on and title and now < cutoff:
@@ -28416,7 +26197,6 @@ def run_bracer_forge(now=None) -> list:
 
 
 async def rooms_loop():
-    """Every 2 minutes: the Rooms tab follows the roster, and the Bracer Forge briefs are marked."""
     await asyncio.sleep(100)
     while True:
         try:
@@ -28434,7 +26214,6 @@ async def rooms_loop():
 
 
 async def room_form(i: discord.Interaction, n: str):
-    """/roster → Room info: set someone's manor / floor / bay."""
     cur = (await prefill(load_rooms, fallback={})).get(key(n))
     await i.response.send_modal(Form(f"Room - {untag(n)}"[:45], [
         fpick("room", "Manor, floor and bay", ROOM_CHOICES, default=room_text(cur) or None,
@@ -28443,7 +26222,6 @@ async def room_form(i: discord.Interaction, n: str):
 
 
 class RoomPanel(discord.ui.View):
-    """'Update my room info' - anyone linked sets their own Manor / Floor / Bay."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28465,8 +26243,6 @@ class RoomPanel(discord.ui.View):
 
 
 def slotted_trainees(lay: Layout, me: str) -> list:
-    """Who `me` is slotted to train on this tab: the IN TRAINING row next to their Command / Shadow row (same
-    flight), and the IN TRAINING spots of a MID box they're in."""
     out = []
     for f, s in lay.slots_for(me):
         if s["pos"] in OTHER and not s["training"]:
@@ -28476,7 +26252,7 @@ def slotted_trainees(lay: Layout, me: str) -> list:
             grp = next((g for g in lay.groups if s in g["slots"]), None)
             out += [x["name"] for x in (grp or {}).get("slots", []) if x.get("training") and x["name"]]
     names = []
-    for n in out:   # their roster name (no tags), once each
+    for n in out:
         m = lay.by_key.get(key(n))
         n = m["name"] if m else untag(n)
         if n not in names:
@@ -28485,7 +26261,6 @@ def slotted_trainees(lay: Layout, me: str) -> list:
 
 
 async def accountability_start(i: discord.Interaction):
-    """Step 1: which session? (then accountability_ask)"""
     if not has_role(i, *TRAINER_ROLES, ADMIN_ROLE):
         return await show_private(i, "Only **Trainers** can log accountability.", None)
 
@@ -28495,16 +26270,13 @@ async def accountability_start(i: discord.Interaction):
 
 
 async def accountability_ask(i: discord.Interaction, sess: str):
-    """Step 2: who (filled in with the person you were slotted to train), Late / No show, Excused / Unexcused."""
     me_ = await my_name(i)
     today, rd = dt.datetime.now(TZ).date(), roster_day()
     lay = form_layouts().get(sess)
-    # Morning / Afternoon hold today's roster, or (the weekend) Friday's - that's the session it's about, so it's
-    # dated that day. After a weekday 7:30 PM rollover they hold the NEXT day's: no slot to go by then.
     if rd < today:
         today = rd
     trained = slotted_trainees(lay, me_) if lay and me_ and rd <= dt.datetime.now(TZ).date() else []
-    if not trained and me_:   # not slotted (or after the rollover): their trainee from the Trainers tab
+    if not trained and me_:
         tt = form_trainers()
         _, role, partner = tt.pair_of(me_) if tt else (None, None, None)
         trained = [partner] if role == "trainer" and partner else []
@@ -28551,7 +26323,7 @@ async def pair_cmd(inter: discord.Interaction, trainer: str | None = None, train
     async def add(i):
         is_trainer(i)
         lays, tt, me = form_layouts(), form_trainers(), await my_name(i)
-        if tt is None:   # just changed / not read yet: read it now (within the form's time limit)
+        if tt is None:
             tt = await prefill(lambda: load_trainers()[1])
             if tt is not None:
                 _tt_cache.update(tt=tt, t=time.time())
@@ -28655,7 +26427,6 @@ async def position_cmd(inter: discord.Interaction, name: str):
 
 
 STATUS_GOOD, STATUS_LIST = "Back to Good (can march)", "List who's out"
-# one dropdown for what to do: 'AFI. Both sessions', 'AFI. Mornings only'... (the Status and when together)
 STATUS_SET = {f"{c}: {w.lower()}": (c, w) for c in UNABLE_CATS for w in ("Both sessions", "Mornings only",
                                                                             "Afternoons only")}
 
@@ -28666,7 +26437,7 @@ STATUS_SET = {f"{c}: {w.lower()}": (c, w) for c in UNABLE_CATS for w in ("Both s
 async def unable_cmd(inter: discord.Interaction, name: str | None = None):
     who = f" for {untag(name)}" if name else ""
 
-    async def set_it(i):   # who = the command's name, or you
+    async def set_it(i):
         await then_form(i, f"Set Status{who}"[:45], [
             fpick("what", "Status (and when)", list(STATUS_SET), help="What keeps them from marching, and when"),
             ftext("until", UNTIL_LABEL, help=UNTIL_HELP, required=False)],
@@ -28675,7 +26446,7 @@ async def unable_cmd(inter: discord.Interaction, name: str | None = None):
             "/status", ADD)
 
     async def good(i):
-        if name or not has_role(i, *TRAINER_ROLES, ADMIN_ROLE):   # them, or you: nothing to ask
+        if name or not has_role(i, *TRAINER_ROLES, ADMIN_ROLE):
             did(REMOVE)
             return await removeunable(i, name)
         q = await who_q(i, "name", "Who?", None, await offer(status_autocomplete, inter, action="remove"), "status",
@@ -28706,7 +26477,7 @@ async def link_cmd(inter: discord.Interaction, user: discord.Member | None = Non
                         "/link", ADD)
 
     async def remove(i):
-        if user:   # nothing else to ask
+        if user:
             did(REMOVE)
             return await unlink(i, user)
         await then_form(i, "Unlink someone", [fuser("user", "Their Discord account")],
@@ -28725,7 +26496,7 @@ async def info_cmd(inter: discord.Interaction, name: str | None = None):
     async def mine(i):
         await me.callback(i)
 
-    async def progress(i):   # (certs are the same on both rosters: one list, with Morning and Afternoon spots)
+    async def progress(i):
         await i.response.defer()
         await i.followup.send(embed=await certs_embed())
     await pick_then(inter, "Info", "What do you want to see?", {
@@ -28734,7 +26505,6 @@ async def info_cmd(inter: discord.Interaction, name: str | None = None):
     }, "/info")
 
 
-# ---- more panels (posted with /panels): Evals, Status, School house - buttons anyone can press, answers private
 def _can(inter, *roles) -> bool:
     return has_role(inter, *roles)
 
@@ -28744,7 +26514,6 @@ async def _no_role(inter, who_: str):
 
 
 class EvalsPanel(discord.ui.View):
-    """Put someone up for an eval / take them off / see the list (Trainers) · End an eval (Evaluator / Admin)."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28787,7 +26556,7 @@ class EvalsPanel(discord.ui.View):
         ], lambda j, v: evals_run(j, "remove", EVALS_ALL if v["name"] == EVAL_EVERYONE else v["name"], None),
             "/evals remove (panel)"))
 
-    async def show(self, i: discord.Interaction):   # (anyone can see the list - privately, so the panel stays clean)
+    async def show(self, i: discord.Interaction):
         await i.response.defer(ephemeral=True)
         await show_evals(i, private=True)
 
@@ -28798,7 +26567,6 @@ class EvalsPanel(discord.ui.View):
 
 
 class StatusPanel(discord.ui.View):
-    """For yourself: I can't march (a Status) / I'm back (Good) / who's out."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28826,7 +26594,6 @@ class StatusPanel(discord.ui.View):
 
 
 class HallPanel(discord.ui.View):
-    """Change your own school house (Dolan / Thompson)."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28854,7 +26621,6 @@ class HallPanel(discord.ui.View):
 
 
 class InfoPanel(discord.ui.View):
-    """Anyone: my info · look someone up · cert progress (like /info)."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28880,8 +26646,6 @@ class InfoPanel(discord.ui.View):
 
 
 class OldInfoButtons(discord.ui.View):
-    """The first Info panels had Cert progress: Morning /: Afternoon buttons: they still work (both show the
-    combined one) until update_info_panels swaps them for the single button."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28891,12 +26655,10 @@ class OldInfoButtons(discord.ui.View):
             self.add_item(b)
 
 
-_info_checked = []   # update_info_panels has run
+_info_checked = []
 
 
 async def update_info_panels():
-    """Once at startup: Info panels already posted (the last 100 messages of each channel) get the current
-    buttons - so old Morning / Afternoon cert buttons become the one Cert progress button."""
     guild = client.get_guild(int(GUILD_ID)) if GUILD_ID else None
     if not guild:
         return
@@ -28920,7 +26682,6 @@ async def update_info_panels():
 
 
 class AccountabilityPanel(discord.ui.View):
-    """Trainers: log a late / no-show - Morning or Afternoon, then the same steps as /roster → Trainee."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28936,7 +26697,6 @@ class AccountabilityPanel(discord.ui.View):
 
 
 class RosterPanel(discord.ui.View):
-    """Opens the /roster menu: Trainers get their part, Superflight Admin everything - the same role rules."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28952,7 +26712,7 @@ class RosterPanel(discord.ui.View):
         await roster_cmd.callback(i, name=None, user=None)
 
 
-DRILL_PANEL_BUTTONS = [   # (button label, /drillteam menu item, style, row) - append only (ids are by index)
+DRILL_PANEL_BUTTONS = [
     ("Record a requirement", "✅ Record a completed requirement", discord.ButtonStyle.success, 0),
     ("Look up a member", "🔎 Look up a member", discord.ButtonStyle.primary, 0),
     ("My info", "📋 My info (phone, rank, dates)", discord.ButtonStyle.secondary, 0),
@@ -28966,8 +26726,8 @@ DRILL_PANEL_BUTTONS = [   # (button label, /drillteam menu item, style, row) - a
     ("Sync my teams", "🔄 Sync my team roles", discord.ButtonStyle.primary, 1),
     ("Sync another member", "🔄 Sync another member's team roles", discord.ButtonStyle.primary, 1),
     ("Sync everyone's teams", "🔄 Sync everyone's team roles", discord.ButtonStyle.primary, 1),
-    None,   # (was Rope up - ropes are done with /set Cert / rope)
-    None,   # (was Rope down)
+    None,
+    None,
     ("Test bot", "🩺 Test the bot", discord.ButtonStyle.secondary, 3),
     ("Post a sign-up sheet", "📝 Post a sign-up sheet for a day (in this channel)", discord.ButtonStyle.primary, 3),
     ("Flag detail", "🚩 Flag detail", discord.ButtonStyle.primary, 3),
@@ -28978,7 +26738,6 @@ DRILL_PANEL_WHO = {"🔄 Sync another member's team roles": _STAFF_WHO, "🔄 Sy
 
 
 class DrillPanel(discord.ui.View):
-    """The Drill team panel: every /drillteam action as its own button - the same steps and role rules."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -28986,7 +26745,7 @@ class DrillPanel(discord.ui.View):
                                 custom_id="drillpanel:register")
         reg.callback = self.register
         self.add_item(reg)
-        for n, btn in enumerate(DRILL_PANEL_BUTTONS):   # (ids by index - posted panels)
+        for n, btn in enumerate(DRILL_PANEL_BUTTONS):
             if btn is None:
                 continue
             label, item, style, row = btn
@@ -29002,7 +26761,7 @@ class DrillPanel(discord.ui.View):
         me = await prefill(linked_name, i.user.id)
         if me:
             return await drill_info_form(i, me)
-        return await join_start(i, "Drill team")   # (the same steps as Add me to the roster, Drill team picked)
+        return await join_start(i, "Drill team")
 
     @staticmethod
     def _run(item, row):
@@ -29019,8 +26778,6 @@ class DrillPanel(discord.ui.View):
 
 
 class DrillStartPanel(discord.ui.View):
-    """The Drill team's starting panel: Register and Log completed requirement (the same steps as the Drill team
-    panel's buttons)."""
 
     def __init__(self):
         super().__init__(timeout=None)
@@ -29034,7 +26791,7 @@ class DrillStartPanel(discord.ui.View):
         self.add_item(log)
 
 
-EXTRA_PANELS = {   # /panels choice -> (view, message text, usual channel)
+EXTRA_PANELS = {
     "AL team panel (requirements, progress, Req Wolf tools)": (
         AlPanel, "🐺 **AL team**. Passed a requirement on your Airman Leader worksheet? Press **Record "
                  "requirement(s)**, pick everything you passed and who signed it off. **My AL progress** shows what "
@@ -29085,7 +26842,7 @@ async def post_extra_panel(inter: discord.Interaction, kind: str, ch):
     if not ch:
         return await inter.followup.send("Pick a channel.", ephemeral=True)
     try:
-        sender = side_channel(panel_bot(view_cls), ch.id) or ch   # (Drill Bot / AL Bot when they're set up)
+        sender = side_channel(panel_bot(view_cls), ch.id) or ch
         msg = await sender.send(text, view=view_cls())
     except discord.Forbidden:
         return await inter.followup.send(f"{'That bot is' if sender is not ch else 'I am'} not allowed to post in "
@@ -29094,11 +26851,6 @@ async def post_extra_panel(inter: discord.Interaction, kind: str, ch):
     await log_change(f"🧷 {kind.split(' (')[0]} posted in {ch.mention}, by {inter.user.display_name}")
 
 
-# These moved into other commands - their code stays (the new menus call it), they're just not separate commands:
-#   /autoassign, /reset, /sync, /link -> /roster · /postboard, /push -> /announce · /rope -> /set Cert / rope
-#   /addcert -> evaluators use /endeval (a Pass gives the cert); admins can set a cert with /set Cert / rope
-#   /board -> gone · /me, /who, /certs -> /info · /check, /trainee, /changehall, /pair, /evals, /position -> /roster
-#   /trainer -> gone (trainers are added to the Trainers tab automatically, or by hand)
 for _gone in ("autoassign", "reset", "sync", "link", "addcert", "rope", "postboard", "push",
               "board", "me", "who", "certs", "check", "trainer", "trainee", "changehall", "pair", "evals", "position"):
     tree.remove_command(_gone)
@@ -29131,49 +26883,43 @@ async def on_error(event, *args, **kwargs):
     await alert(f"Error in {event}", sys.exc_info()[1])
 
 
-# ------------------------------------------------------------ keeping the sheet copy current
-_sheet_event: asyncio.Event | None = None   # set when the sheet changed (wakes the Trainee dropdown sync)
+_sheet_event: asyncio.Event | None = None
 _main_loop = None
 _ping = {"pending": set(), "task": None, "last": 0.0, "seen": False}
 
 
 def _sheet_changed(changed: dict, why: str):
-    """MIRROR found new values (runs in a worker thread): drop the bot's own short-lived caches so
-    suggestions / forms / loops see the change, and wake the Trainee dropdown sync."""
     invalidate_lists()
     _box_cache["t"] = 0.0
     hand = {t: cells for t, (cells, src) in changed.items() if src == "sheet"}
     if hand:
         print(f"sheet edited ({why}): " + "; ".join(f"{t} {len(c)} cell(s)" for t, c in hand.items()))
         if why == "minute check" and any(t in SESSIONS for t in hand):
-            _missed["found"] = True   # (check_pings: a roster edit the pings didn't bring in)
+            _missed["found"] = True
     if _main_loop and _sheet_event:
         _main_loop.call_soon_threadsafe(_sheet_event.set)
-    if _main_loop and ACC_TAB in hand:   # an event typed / changed on Accountability: its Status right away
+    if _main_loop and ACC_TAB in hand:
         _main_loop.call_soon_threadsafe(_practice_wake.set)
-        _main_loop.call_soon_threadsafe(_tracker_wake.set)   # (an Excused? changed by hand: the tracker too)
-    if _main_loop and POSITIONS_TAB in hand:   # (a 'delete cell, shift up' there: the boxes' look put back)
+        _main_loop.call_soon_threadsafe(_tracker_wake.set)
+    if _main_loop and POSITIONS_TAB in hand:
         _main_loop.call_soon_threadsafe(_positions_wake.set)
     if _main_loop and any(t in SESSIONS or re.match(r"^(Morning|Afternoon) \d", t) for t in hand):
-        _main_loop.call_soon_threadsafe(_out_wake.set)   # (a Status / Skipping set by hand: marked_out_loop)
+        _main_loop.call_soon_threadsafe(_out_wake.set)
 
 
 _positions_wake = asyncio.Event()
 
 
 async def positions_repair_loop():
-    """A few seconds after a hand edit on the Positions tab, and every 15 minutes anyway (a shift in an empty area
-    changes no names, so it sends no ping): the lists' boxes are put back to full length - borders, dropdowns,
-    colors. Names aren't touched."""
     await asyncio.sleep(90)
     while True:
         try:
             await asyncio.wait_for(_positions_wake.wait(), 900)
-            await asyncio.sleep(5)   # (a few deletes in a row: one repair)
+            await asyncio.sleep(5)
         except asyncio.TimeoutError:
             pass
         _positions_wake.clear()
-        try:   # (the sheet read happens off the main loop - reading here directly froze the whole bot)
+        try:
             layouts = {s: lay for s, (_, lay) in (await asyncio.to_thread(recent_all)).items()}
             async with write_lock:
                 await asyncio.to_thread(ensure_positions_tab, layouts, True, True)
@@ -29184,8 +26930,7 @@ async def positions_repair_loop():
 
 MIRROR.on_change = _sheet_changed
 _out_wake = asyncio.Event()
-# hand edits on the sheet go in the log channel, a couple of minutes' worth at a time (see hand_edit_log_loop)
-_hand_buf: list = []   # (time, tab, a1 cell, old, new)
+_hand_buf: list = []
 _hand_lock = threading.Lock()
 _orig_sheet_changed = _sheet_changed
 
@@ -29197,26 +26942,21 @@ def _sheet_changed_and_log(changed: dict, why: str):
         for t, (cells, src) in changed.items():
             if src == "sheet":
                 _hand_buf.extend((now_, t, c, o, n) for c, o, n in cells[:80])
-                if t in SESSIONS or re.match(r"^(Morning|Afternoon) \d", t):   # (eval tags stay in their spot)
+                if t in SESSIONS or re.match(r"^(Morning|Afternoon) \d", t):
                     _evtag_buf.extend((t, c, o, n) for c, o, n in cells if eval_tag(o) or eval_tag(n))
 
 
-# An eval tag belongs to its SPOT on the roster, not to whoever is typed or pasted there. When a hand edit
-# (a swap, or a name typed over another) puts a different person in a cell that had [Comm Eval] / [Shad Eval] /
-# [Eval Officer], the new person there gets that tag, and the tag comes off the person it was carried to elsewhere.
-# Taking the tag off the SAME person (ending the eval by hand) is left alone.
-_evtag_buf: list = []   # (tab, a1 cell, old, new)
+_evtag_buf: list = []
 
 
 def eval_tag_fix() -> list:
-    """Puts eval tags back in the spots they came from after hand swaps (see above). Hold write_lock. Lines."""
     with _hand_lock:
         items = list(_evtag_buf)
         _evtag_buf.clear()
     by_tab = {}
     for t, c, o, n in items:
         cur = by_tab.setdefault(t, {})
-        cur[c] = (cur.get(c, (o, n))[0], n)   # (first old -> last new)
+        cur[c] = (cur.get(c, (o, n))[0], n)
     out = []
     for t, cells in by_tab.items():
         same = lambda a, b: key(untag(a or "-")) == key(untag(b or "-"))
@@ -29239,8 +26979,8 @@ def eval_tag_fix() -> list:
                 continue
             now = cell(lay.grid, *rc)
             if not now.strip() or now != cells[c][1] or eval_tag(now) == tag:
-                continue   # (changed again since - leave it)
-            if not fits(tag, now):   # (only someone actually up for it / an evaluator gets the spot's tag)
+                continue
+            if not fits(tag, now):
                 out.append(f"🏷️ {t}: [{tag}] not put on **{untag(now)}** (not "
                            + ("on the Evaluators list" if tag == EVAL_OFFICER else "up for that eval") + ")")
                 continue
@@ -29256,14 +26996,14 @@ def eval_tag_fix() -> list:
             if now != cells[c][1]:
                 continue
             m = lay.by_key.get(key(untag(now)))
-            plain = m["name"] if m else untag(now)   # (back to their roster name, rope tag and all)
+            plain = m["name"] if m else untag(now)
             changes.append((rc[0], rc[1], now, plain))
             out.append(f"🏷️ {t}: [{tag}] taken off **{untag(now)}** (moved out of the eval spot)")
         if changes:
             safe_write(ws, lay, changes)
             try:
                 ws2, lay2 = load_tab(t)
-                fix_eval_labels(ws2, lay2)   # (In Training ticks follow the tags)
+                fix_eval_labels(ws2, lay2)
             except Exception as e:
                 print("eval tag fix (labels):", t, repr(e))
     return out
@@ -29283,11 +27023,9 @@ def _a1_rc(ref: str):
 
 
 def hand_edit_lines(items: list) -> list:
-    """Readable lines for hand edits: roster tabs / Positions cell by cell (which spot, or whose box), every other
-    tab just a count (they can hold phone numbers and such)."""
     by_tab = {}
     for _, t, c, o, n in items:
-        by_tab.setdefault(t, {})[c] = (by_tab.get(t, {}).get(c, (o, n))[0], n)   # (first old -> last new)
+        by_tab.setdefault(t, {})[c] = (by_tab.get(t, {}).get(c, (o, n))[0], n)
     out = []
     for t, cells in by_tab.items():
         cells = {c: (o, n) for c, (o, n) in cells.items() if (o or "").strip() != (n or "").strip()}
@@ -29323,9 +27061,6 @@ def hand_edit_lines(items: list) -> list:
     return out
 
 
-# Who made a hand edit: the sheet's version history (Drive API revisions -> lastModifyingUser). Google groups
-# edits made close together into one version, so this is a best guess ("probably by"). Needs the Drive API turned on
-# for the service account's Google Cloud project; until then (or on any error) the log line just has no name.
 _rev = {"s": None, "token": None, "off_until": 0.0, "warned": False}
 
 
@@ -29340,8 +27075,6 @@ def _drive_session():
 
 
 def recent_revisions() -> list:
-    """The sheet's newest versions [(time, editor name, is the bot)]. Versions come oldest first, so the token of the
-    last page is remembered and the next call starts there. [] if the Drive API isn't available."""
     if time.time() < _rev["off_until"]:
         return []
     url = f"https://www.googleapis.com/drive/v3/files/{SHEET_ID}/revisions"
@@ -29390,8 +27123,6 @@ def recent_revisions() -> list:
 
 
 def hand_editors(oldest: float, newest: float) -> list:
-    """Best guess at who made the hand edits seen between these times: the people (not the bot) on the sheet's
-    versions from around then, newest first."""
     names = []
     for t, nm, me in sorted(recent_revisions(), reverse=True):
         if me or not nm or not (oldest - 180 <= t <= newest + 120):
@@ -29402,8 +27133,6 @@ def hand_editors(oldest: float, newest: float) -> list:
 
 
 async def hand_edit_log_loop():
-    """Every minute: hand edits that have settled (nothing new for 60 s, or 5 minutes' worth) are posted in the log
-    channel - short, one line per tab."""
     await asyncio.sleep(90)
     while True:
         await asyncio.sleep(60)
@@ -29426,11 +27155,6 @@ async def hand_edit_log_loop():
 
 
 def marked_out_fix(sess: str, dated: bool) -> list:
-    """Someone still slotted on a roster that hasn't marched yet, but with a Status that isn't Good (AFI,
-    Graduating...) or Skipping ticked - set on the sheet by hand instead of /skip: they come out of their flight /
-    MID spots (not an eval - those are left to /skip) and the roster is refilled like after a call-out (fill_holes:
-    Guides, rows, the MID floor, the gap to the back). No strike - the Status came from an admin. Hold write_lock.
-    Returns lines (nothing to do = [])."""
     if not roster_still_ahead(sess, dated):
         return []
     data = dated_all() if dated else load_all()
@@ -29444,7 +27168,7 @@ def marked_out_fix(sess: str, dated: bool) -> list:
             continue
         mine = [(f, s) for f, s in lay.slots_for(m["name"]) if s["pos"] in FILLABLE]
         if any(eval_tag(s["name"]) for _, s in mine) or eval_spots(lay, m["name"]):
-            continue   # (in an eval: /skip sorts that out - a new evaluator or the eval taken off)
+            continue
         gch, glabels = group_clears(lay, m["name"])
         if not mine and not gch:
             continue
@@ -29458,17 +27182,15 @@ def marked_out_fix(sess: str, dated: bool) -> list:
 
 
 async def marked_out_loop():
-    """Right after a roster tab is edited by hand (and every 2 minutes anyway): marked_out_fix on today's rosters
-    and the next day's tabs, the posted picture redrawn when that day's roster is already up."""
     await asyncio.sleep(120)
     while True:
         try:
             await asyncio.wait_for(_out_wake.wait(), 120)
-            await asyncio.sleep(20)   # (a few edits in a row: one pass)
+            await asyncio.sleep(20)
         except asyncio.TimeoutError:
             pass
         _out_wake.clear()
-        if _evtag_buf:   # eval tags back in their spots after a hand swap - before anything else looks
+        if _evtag_buf:
             try:
                 async with write_lock:
                     tl = await asyncio.to_thread(eval_tag_fix)
@@ -29498,27 +27220,11 @@ async def marked_out_loop():
         await heal_pass()
 
 
-# ------------------------------------------------------------- roster self-repair 
-# A roster that's been auto-assigned (or posted) and still to march is checked with roster_errors every couple of
-# minutes. Anything wrong is fixed right away instead of waiting for Superflight Admin: someone in two places
-# (the spot they were put in last stays), someone in a MID box who isn't a rope / officer (out of the box), then
-# fill_holes (Guides, empty rows, a trainee alone, MID under its floor, the gap to the back). It waits until nobody
-# has edited that tab by hand for HEAL_QUIET (never fixes something halfway through someone's edit), and a fix someone
-# puts back by hand is left alone after that (put back on purpose). Every fix goes in the log with an Undo button;
-# a posted roster is redrawn and the people it moved are DMed.
-# When it runs - so it never fights Superflight Admin (it re-did a fix Trinh had undone 8 times):
-#   - the Roster Self-Repair box on the Communication tab is ticked (the complete off switch)
-#   - nobody has edited that tab by hand for HEAL_QUIET (10 minutes)
-#   - at most once per HEAL_GAP per tab
-#   - an Undo pressed on one of its fixes = that roster is left alone for the rest of the day (HEAL_PAUSE)
-#   - the same fix needed twice (something keeps putting it back) = also left alone for the day, logged once
-#   - a roster someone edited by hand: GENTLE only - free people into empty spots; nobody already placed is moved,
-#     taken out of MID, stretched or moved up (their hand edits stay exactly as they made them)
-HEAL_QUIET = 600   # seconds with no hand edits on the tab before it's repaired
-HEAL_GAP = 1200    # at least this long between two repairs of the same tab
-HEAL_PAUSE = 20 * 3600   # an undone / repeated fix: that tab is left alone this long
+HEAL_QUIET = 600
+HEAL_GAP = 1200
+HEAL_PAUSE = 20 * 3600
 HEAL_PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roster_heal_pause.json")
-_heal_last = {}   # tab title -> (time of the last repair, its lines)
+_heal_last = {}
 
 
 def heal_paused() -> dict:
@@ -29538,7 +27244,7 @@ def heal_pause(titles, why: str = "") -> None:
         json.dump(d, fh)
     print("self-repair paused for", list(titles), why)
 HEAL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "roster_heal.json")
-_heal_tried = {}   # tab title -> the errors it couldn't fix last time (not tried again until they change)
+_heal_tried = {}
 
 
 def _heal_marks() -> dict:
@@ -29557,7 +27263,6 @@ def _save_heal_marks(d: dict):
 
 
 def _newest_cell(title: str, cells: list):
-    """Of these (row, col) cells, the one a name was written into most recently (the mirror's change log), or None."""
     names = {a1(r, c): (r, c) for r, c in cells}
     if not names:
         return None
@@ -29575,9 +27280,6 @@ def _newest_cell(title: str, cells: list):
 
 
 def training_box_fixes(lay: "Layout", certs) -> list:
-    """Training? boxes that don't match who's in the spot: the box stays on its row when names are moved by hand
-    (Harroum - no cert - in a certified Shadow row, Brown [BR] ticked as a trainee). Eval-tagged spots are left to
-    fix_eval_labels. Returns (row, col, old, new, note)."""
     out = []
     for f in lay.flights:
         for s_ in f["slots"]:
@@ -29594,8 +27296,6 @@ def training_box_fixes(lay: "Layout", certs) -> list:
 
 
 def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = False) -> list:
-    """Fixes what roster_errors finds on one roster (see above). Hold write_lock. Returns lines ([] = nothing done).
-    quiet = 0: no waiting for hand edits to settle (the 6:30 PM check). force: tried even if it failed before."""
     quiet = HEAL_QUIET if quiet is None else quiet
     if not roster_still_ahead(sess, dated):
         return []
@@ -29605,15 +27305,15 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
     ws, lay = data[sess]
     title = ws.title
     if quiet and hand_edited(title, time.time() - quiet):
-        return []   # someone is editing this tab right now: wait until they're done
+        return []
     if not force and title in heal_paused():
-        return []   # (one of its fixes was undone / kept being put back: left to Superflight Admin today)
+        return []
     pre = []
     box = training_box_fixes(lay, Certs([l for _, l in data.values()]))
-    if box:   # (first: the checks below read the boxes)
+    if box:
         safe_write(ws, lay, [c[:4] for c in box])
         pre = [f"🎓 {c[4]}" for c in box]
-        if not force and _heal_last.get(title, (0, None))[1] == pre:   # (put back by hand again: on purpose)
+        if not force and _heal_last.get(title, (0, None))[1] == pre:
             heal_pause([title], "same fix twice")
             pre.append("⏸️ This was the same fix as last time, the self-repair leaves this roster alone for the rest "
                        "of the day.")
@@ -29625,14 +27325,13 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
         _heal_tried.pop(title, None)
         return pre
     if not force and _heal_tried.get(title) == errs:
-        return pre   # (the same errors it couldn't fix a moment ago - nothing new to try)
+        return pre
     if not force and time.time() - _heal_last.get(title, (0, None))[0] < HEAL_GAP:
         return pre
-    gentle = hand_edited(title, time.time() - 18 * 3600)   # (edited by hand: only fill empty spots)
+    gentle = hand_edited(title, time.time() - 18 * 3600)
     marks = _heal_marks()
     day = (next_tabs().get(sess, (None, None))[1] if dated else roster_day()) or dt.datetime.now(TZ).date()
     changes, lines, new_marks = [], list(pre), {}
-    # 1. someone in two places (not an eval): the spot they were put in last stays, the other one is emptied
     spots = {}
     for f in lay.flights:
         for s in f["slots"]:
@@ -29647,7 +27346,7 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
             continue
         mk = f"{title}|{day}|two|{k}|" + ",".join(sorted(a1(*x[0]) for x in at))
         if mk in marks:
-            continue   # (fixed once and put back by hand: on purpose)
+            continue
         keep = _newest_cell(title, [x[0] for x in at]) or at[0][0]
         drop = [x for x in at if x[0] != keep]
         changes += [(rc[0], rc[1], nm, "") for rc, _, nm in drop]
@@ -29655,10 +27354,6 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
         lines.append(f"👯 {untag(kept[2])} was in two places, kept in {kept[1]}, taken out of "
                      + ", ".join(w for _, w, _ in drop))
         new_marks[mk] = time.time()
-    # 1b. someone slotted who's Skipping / away (Status, or a status in the School House column): a Skipping box
-    # ticked (or Status set) on the sheet AFTER they were slotted is a call-out made on the sheet - they come out and
-    # the refill below fills the spot, like /skip. Slotted AFTER the box was ticked = put there on purpose: left.
-    # No edit history: out, unless the tab was edited by hand (then a person decides - it's still reported).
     for f, s, at, cell_ in [(f, s, where(f, s), (s["row"], s["name_col"])) for f in lay.flights for s in f["slots"]
                             if s["name"] and s["pos"] in FILLABLE and not eval_tag(s["name"])] +                            [(None, g, grp["name"], (g["row"], g["col"])) for grp in lay.groups for g in grp["slots"]
                             if g["name"]]:
@@ -29669,7 +27364,7 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
                                                       ("house", is_away(m["house"]))) if on and c in lay.cols]
         mk = f"{title}|{day}|out|{key(m['name'])}|{a1(*cell_)}"
         if mk in marks:
-            continue   # (taken out once and put back by hand: on purpose)
+            continue
         newest = _newest_cell(title, [cell_] + flags)
         if newest == cell_ or (newest is None and gentle):
             continue
@@ -29678,7 +27373,6 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
         why = "Skipping" if m["skip"] else m["away"]
         lines.append(f"🚪 {untag(s['name'])} taken out of {at} ({why} on the sheet), their spot is filled below")
         new_marks[mk] = time.time()
-    # 2. someone in a MID box who isn't a rope / officer: out of the box (the refill gives them a regular spot)
     for grp in ([] if gentle else lay.groups):
         if grp["name"] not in MID_GROUPS:
             continue
@@ -29693,12 +27387,11 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
             new_marks[mk] = time.time()
     if changes:
         safe_write(ws, lay, changes)
-    # 3. the rest (Guides, empty rows, a trainee alone, a MID box under its floor, holes in front) - like a call-out
     lines += [f"🔁 {x}" for x in fill_holes(sess, dated, gentle=gentle)]
     if lines and not force:
         prev = _heal_last.get(title, (0, None))[1]
         _heal_last[title] = (time.time(), lines)
-        if prev == lines:   # the very same fix again: something keeps putting it back - stop for today
+        if prev == lines:
             heal_pause([title], "same fix twice")
             lines.append("⏸️ This was the same fix as last time, the self-repair leaves this roster alone for the "
                          "rest of the day.")
@@ -29708,14 +27401,13 @@ def heal_fix(sess: str, dated: bool, quiet: float | None = None, force: bool = F
     d2 = dated_all() if dated else load_all()
     left = roster_errors(d2[sess][1]) if sess in d2 else []
     if left:
-        _heal_tried[title] = left   # (what's left needs a person - not tried again until it changes)
+        _heal_tried[title] = left
     else:
         _heal_tried.pop(title, None)
     return lines
 
 
 def heal_run(sess: str, dated: bool, quiet: float | None = None, force: bool = False) -> tuple:
-    """heal_fix plus who it moved: (lines, [(name, new spots)])."""
     data = dated_all() if dated else load_all()
     if sess not in data:
         return [], []
@@ -29731,8 +27423,6 @@ def heal_run(sess: str, dated: bool, quiet: float | None = None, force: bool = F
 
 
 def heal_day(sess: str, dated: bool):
-    """The day of this roster if it's been auto-assigned or posted (only then is it repaired - an empty next-day tab
-    before its 6 PM auto-assign is left alone), else None."""
     day = next_tabs().get(sess, (None, None))[1] if dated else roster_day()
     if not day:
         return None
@@ -29744,7 +27434,6 @@ def heal_day(sess: str, dated: bool):
 
 
 async def dm_moved(sess: str, day: dt.date, moved: list, why: str, msg=None):
-    """DMs each person a fix moved into a new spot (a posted roster only). Not linked / DMs closed -> the log."""
     no_dm = []
     for nm, spots in moved:
         where_ = ", ".join(sorted(spots)) or "off the roster for now"
@@ -29762,8 +27451,6 @@ async def dm_moved(sess: str, day: dt.date, moved: list, why: str, msg=None):
 
 
 def roster_duplicates() -> list:
-    """The same person twice in a roster table: 'Liuzzi' was typed over Lopez on Morning and Lopez was
-    off the Morning roster for days - and the planner used whichever row wasn't marked away. Today's tabs."""
     out = []
     for sess, (_, lay) in load_all().items():
         rows = {}
@@ -29775,8 +27462,7 @@ def roster_duplicates() -> list:
 
 
 async def heal_pass():
-    """One self-repair pass over today's rosters and the next day's tabs (see HEAL_QUIET above)."""
-    try:   # (a person has to say which row is right - someone may have been typed over)
+    try:
         dup = await asyncio.to_thread(roster_duplicates)
         if dup:
             await health_problem("roster duplicates", "Someone is on a roster twice - one row was probably typed over "
@@ -29787,7 +27473,7 @@ async def heal_pass():
     except Exception as e:
         print("roster duplicates check:", repr(e))
     try:
-        if not await asyncio.to_thread(heal_on):   # (the Communication tab's Roster Self-Repair box)
+        if not await asyncio.to_thread(heal_on):
             return
     except Exception as e:
         print("self-repair switch:", repr(e))
@@ -29822,8 +27508,6 @@ async def heal_pass():
 
 
 async def mirror_poll_loop():
-    """THE BACKUP CHECK - keep it, even with the Apps Script set up. Every minute the whole sheet copy is
-    re-read from Google in one request and compared, so nothing a ping missed stays wrong for long."""
     fails = 0
     while True:
         await asyncio.sleep(MIRROR_POLL)
@@ -29836,20 +27520,17 @@ async def mirror_poll_loop():
         except Exception as e:
             fails += 1
             print("minute sheet check failed:", repr(e))
-            if fails == 15:   # (Google has short hiccups that fix themselves - 15 minutes in a row is a real problem)
+            if fails == 15:
                 await health_problem("minute check", "The bot couldn't re-read the sheet from Google for 15 minutes "
                                      "in a row - what Discord shows may be out of date.", e)
 
 
-_missed = {"n": 0}   # minute checks in a row that found hand edits on the rosters without any ping
+_missed = {"n": 0}
 
 
 async def check_pings():
-    """Apps Script pings working? Hand edits on Morning / Afternoon should arrive as a ping within seconds. If 3
-    minute checks in a row found such edits and no ping came in 10 minutes, the Apps Script has stopped (its
-    trigger was removed, SYNC_KEY changed, the server's port...) - edits now take up to a minute to show up."""
     if not SYNC_KEY or not _ping["seen"]:
-        return   # pings were never set up / never worked since the restart: nothing to compare against
+        return
     found = _missed.pop("found", False)
     if found and time.time() - getattr(MIRROR, "last_ping", 0) > 600:
         _missed["n"] += 1
@@ -29864,8 +27545,6 @@ async def check_pings():
 
 
 async def _flush_pings():
-    """Edits come in bursts (typing, a paste): wait a moment, then re-read what changed in one request.
-    At most one re-read every 4 seconds, so a flood of edits can't use up Google's read limit."""
     await asyncio.sleep(1.5)
     wait = 4 - (time.time() - _ping["last"])
     if wait > 0:
@@ -29875,7 +27554,7 @@ async def _flush_pings():
     known = MIRROR.titles()
     titles = None if "*" in pending else [t for t in pending if t in known]
     if titles == []:
-        return   # a tab the bot doesn't use
+        return
     try:
         await asyncio.to_thread(MIRROR.check, titles, "edit in the sheet")
     except Exception as e:
@@ -29883,7 +27562,6 @@ async def _flush_pings():
 
 
 async def sheet_ping(request):
-    """POST from apps_script.gs whenever someone edits the sheet: {"key", "sheet", "kind"}."""
     from aiohttp import web
     try:
         data = await request.json()
@@ -29892,7 +27570,7 @@ async def sheet_ping(request):
     if not SYNC_KEY or not __import__("hmac").compare_digest(str(data.get("key", "")), SYNC_KEY):
         return web.Response(status=403, text="bad key")
     kind, sheet = str(data.get("kind") or "EDIT").upper(), str(data.get("sheet") or "")
-    if kind != "EDIT":   # rows added / removed, formatting, a new tab...: re-read everything
+    if kind != "EDIT":
         _fmt_cache.clear()
     _ping["pending"].add(sheet if kind == "EDIT" and sheet else "*")
     MIRROR.last_ping = time.time()
@@ -29904,22 +27582,15 @@ async def sheet_ping(request):
     return web.Response(text="ok")
 
 
-# ------------------------------------------------------------- the website (Vercel) -> the bot
-# The website signs people in with Discord, then asks the bot to do things for them over /web/... on the same port
-# as the sheet pings. Every request is signed with WEB_API_SECRET (HMAC-SHA256 over time, method, path, Discord id
-# and body; 5 minutes to arrive, never accepted twice) - the website is the only thing that knows the secret. The
-# bot runs each action through the SAME code as Discord (a WebInteraction stands in for the button press: same
-# rules, same checks, same log posts), so the website can never do something Discord wouldn't.
 WEB_API_SECRET = os.getenv("WEB_API_SECRET", "").strip()
 WEB_MAX_AGE = 300
-_web_seen = collections.OrderedDict()   # signatures already used (replay guard)
-_web_rate = {}                          # discord id -> [request times]
-WEB_RATE_READ, WEB_RATE_WRITE = 120, 30  # requests a minute per person: page loads / pictures, and changes
-_web_png = {}                           # (tab title, dark) -> website roster picture (see web_picture)
+_web_seen = collections.OrderedDict()
+_web_rate = {}
+WEB_RATE_READ, WEB_RATE_WRITE = 120, 30
+_web_png = {}
 
 
 def _web_clean(text: str) -> str:
-    """Discord text -> plain for the website: mentions become names / '#channel', custom emoji dropped."""
     text = re.sub(r"<a?:\w+:\d+>", "", text or "")
     text = re.sub(r"<#(\d+)>", lambda m: "#" + getattr(client.get_channel(int(m.group(1))), "name", "channel"), text)
     text = re.sub(r"<@&\d+>", "@SuperFlight Admin", text)
@@ -29963,19 +27634,17 @@ def _web_text(content, embed, embeds=None) -> str:
 
 
 class WebInteraction:
-    """Stands in for a Discord interaction when the website asks the bot to do something: the person is their real
-    server member (their real roles), replies are collected for the website instead of shown in Discord."""
 
     def __init__(self, member):
         self.user = member
-        self.tech_wolf = is_tech_wolf(member.id)   # (everything but the Drill team - see has_role)
+        self.tech_wolf = is_tech_wolf(member.id)
         self.guild = member.guild
         self.guild_id = member.guild.id
         self.channel = None
         self.message = None
         self.client = client
         self.out = []
-        self.confirmed = False   # set when the website's own 'are you sure?' was answered yes
+        self.confirmed = False
         self.response = _WebResp(self.out)
         self.followup = _WebFollow(self.out)
 
@@ -29994,7 +27663,6 @@ async def _web_member(uid: int):
 
 
 def _web_check(request, body: bytes):
-    """The signed caller's Discord id, or None (wrong / old / reused signature, too many requests)."""
     import hmac as _hmac, hashlib as _hl
     if not WEB_API_SECRET:
         return None
@@ -30003,8 +27671,6 @@ def _web_check(request, body: bytes):
     if not uid.isdigit() or not ts.isdigit() or abs(time.time() - int(ts)) > WEB_MAX_AGE:
         print(f"website request refused ({request.method} {request.path}): old / missing time stamp")
         return None
-    # a random one-time value is signed too (two identical page loads in the same second - the menu's
-    # background prefetch - had the same signature and the second one was refused as a replay -> "not allowed")
     msg = (f"{ts}\n{nonce}\n" if nonce else f"{ts}\n").encode() + \
         f"{request.method}\n{request.path_qs}\n{uid}\n".encode() + body
     want = _hmac.new(WEB_API_SECRET.encode(), msg, _hl.sha256).hexdigest()
@@ -30027,7 +27693,6 @@ def _web_check(request, body: bytes):
 
 
 def web_route(handler):
-    """Signature + Discord member + roster link for a /web/... handler: handler(request, member, me, body)."""
     async def run(request):
         from aiohttp import web
         body = await request.read()
@@ -30046,20 +27711,18 @@ def web_route(handler):
             data = json.loads(body or b"{}")
         except ValueError:
             data = {}
-        if not isinstance(data, dict):   # (handlers read fields with data.get)
+        if not isinstance(data, dict):
             data = {}
         try:
             return await handler(request, member, me, data)
         except Exception as e:
             await alert(f"Website request {request.path} failed for {member.display_name}", e)
-            # (the details are in the alert; people get a plain message, not Python's)
             return web.json_response({"error": "Something went wrong on the Roster Bot's side - the admins have been "
                                                "told. Try again in a minute."}, status=500)
     return run
 
 
 async def web_days() -> dict:
-    """{'today': date, 'tomorrow': date or None} - the same days /skip offers."""
     nd_ = await asyncio.to_thread(next_roster_day)
     rd_ = nd_ if nd_ and any([await posted_day(s) == nd_ for s in SESSIONS]) else \
         (next_day_date() if roster_is_past() else roster_day())
@@ -30084,7 +27747,7 @@ async def web_me(request, member, me, data):
            "sessions": SESSION_PICK, "checkins": open_checkins()}
     if me:
         out["report"] = _web_clean(await who_report(me))
-        try:   # their team info still missing (phone, rank...) -> a banner on the home page
+        try:
             side = "AL" if await asyncio.to_thread(is_al_side, me) else "Drill"
             tr = await asyncio.to_thread(lambda: track_of(roster_people(recent_all()).get(key(untag(me)))))
             if tr in ("Drill", "AL") or side == "AL":
@@ -30106,11 +27769,11 @@ async def web_skip(request, member, me, data):
     if not sess:
         return web.json_response({"error": "Pick Morning, Afternoon or Both."}, status=400)
     if str(data.get("reason") or "").strip():
-        _skip_reason.set(str(data["reason"]).strip()[:900])   # (a late call-out: sent as an excuse request)
+        _skip_reason.set(str(data["reason"]).strip()[:900])
     days = await web_days()
     which = "tomorrow" if data.get("day") == "tomorrow" else "today"
     day = days[which]
-    if not day or data.get("date") != day.isoformat():   # the page was for another day: never guess
+    if not day or data.get("date") != day.isoformat():
         return web.json_response({"error": "The roster changed over to a new day since this page loaded, so nothing "
                                            "was changed. Reload the page and try again."}, status=409)
     wi = WebInteraction(member)
@@ -30166,29 +27829,21 @@ async def web_rosters(request, member, me, data):
     return web.json_response({"rosters": out})
 
 
-# ---- the website's roster pictures: drawn only when the roster changed. Each picture is kept with a fingerprint
-# of its tab's values (from the bot's own up-to-date copy of the sheet - no Google read) and handed out again until
-# that tab changes; a picture also gets redrawn after PIC_MAX_AGE, for edits that only change colors / borders.
-# Pictures someone looked at recently are redrawn in the background right after their tab changes (pic_warm_loop),
-# so even the first visit after an edit is instant. The browser keeps its copy and only asks "still current?" (ETag).
 PIC_MAX_AGE = 15 * 60
-PIC_WARM_FOR = 3 * 3600   # keep re-drawing a picture in the background this long after someone last viewed it
+PIC_WARM_FOR = 3 * 3600
 _pic_locks = collections.defaultdict(threading.Lock)
 
 
 def _tab_print(title: str) -> str:
-    """A fingerprint of the tab's values right now (the bot's copy of the sheet)."""
     import hashlib
     try:
         g = MIRROR.grid(title)
     except Exception:
-        return f"t{int(time.time() // 120)}"   # (couldn't read the copy: fall back to 2-minute pictures)
+        return f"t{int(time.time() // 120)}"
     return hashlib.sha1(json.dumps(g, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
 def web_picture(title: str, dark: bool, viewed: bool = True) -> dict:
-    """{png, etag} for this tab - the saved one if the tab hasn't changed, otherwise drawn now (one at a time per
-    picture: a second visitor waits for the first drawing instead of starting another)."""
     import hashlib
     k = (title, dark)
     with _pic_locks[k]:
@@ -30204,13 +27859,10 @@ def web_picture(title: str, dark: bool, viewed: bool = True) -> dict:
 
 
 async def pic_warm_loop():
-    """Every 30 s: pictures someone viewed in the last few hours whose tab changed get redrawn now, in the
-    background (only those - an unchanged tab is never redrawn)."""
     await asyncio.sleep(90)
     while True:
         for (title, dark), e in list(_web_png.items()):
-            try:   # one at a time: a tab that's gone (a dated tab after the nightly switch) is forgotten,
-                # and never stops the others from being redrawn
+            try:
                 if time.time() - e.get("seen", 0) > PIC_WARM_FOR:
                     continue
                 if await asyncio.to_thread(_tab_print, title) != e["fp"] or time.time() - e["t"] >= PIC_MAX_AGE:
@@ -30233,17 +27885,13 @@ async def web_roster_png(request, member, me, data):
     tabs = await asyncio.to_thread(tabs_for_day, d, [sess]) if sess in SESSIONS else []
     if not tabs:
         return web.json_response({"error": "That roster isn't on the sheet."}, status=404)
-    # (dark = the website's dark-mode picture - #rosters always gets the normal light one)
     pic = await asyncio.to_thread(web_picture, tabs[0][1], request.query.get("theme") == "dark")
     head = {"Cache-Control": "private, no-cache", "ETag": pic["etag"]}
     if request.headers.get("If-None-Match") == pic["etag"]:
-        return web.Response(status=304, headers=head)   # the browser's copy is still the current roster
+        return web.Response(status=304, headers=head)
     return web.Response(body=pic["png"], content_type="image/png", headers=head)
 
 
-# ---- the website's Tools page: the bot's commands as simple one-screen forms. Each tool says who may use it (by
-# their real Discord roles) and runs the SAME code as the Discord command (a WebInteraction stands in). Anything
-# Discord would ask 'are you sure?' for, the website asks itself first (confirm), then runs it.
 ROSTER_PICK, SESS3 = ["Today's roster", "Tomorrow"], ["Morning and Afternoon", "Morning", "Afternoon"]
 
 
@@ -30261,9 +27909,6 @@ def _f(k, label, kind="text", options=None, default="", required=True, help=""):
 
 
 def every_guild() -> list:
-    """Every server any of the three bots is in - Roster Bot's view of it when it's there, otherwise Drill Bot's or AL
-    Bot's (e.g. the Drill team server once only Drill Bot is in it). Role syncs and the website's server lists use
-    this, so whichever bot is in a server does the work there."""
     out = {g.id: g for g in client.guilds}
     for kind in ("drill", "al"):
         c = side_clients.get(kind)
@@ -30274,7 +27919,6 @@ def every_guild() -> list:
 
 
 def _web_servers(member):
-    """Every server the bot is in (the SuperFlight one first) -> the channels the bot can post in there."""
     def postable(g):
         me_ = g.me
         return [c for c in g.text_channels if not me_ or c.permissions_for(me_).send_messages][:80]
@@ -30283,7 +27927,6 @@ def _web_servers(member):
 
 
 def _server_fields(servers: dict, channel_label: str, required=True, help_=""):
-    """A 'Which server?' dropdown + a channel dropdown that lists only that server's channels."""
     names = list(servers)
     ch = _f("channel", channel_label, "select", [], required=required, help=help_)
     ch["dependsOn"] = "server"
@@ -30292,7 +27935,6 @@ def _server_fields(servers: dict, channel_label: str, required=True, help_=""):
 
 
 def _pick_channel(servers: dict, v: dict):
-    """(guild, channel or None) from the server + channel the form picked."""
     g, chans = servers.get(v.get("server") or "", (None, []))
     if g is None and servers:
         g, chans = next(iter(servers.values()))
@@ -30300,7 +27942,6 @@ def _pick_channel(servers: dict, v: dict):
 
 
 def web_tool_list(member, me: str | None) -> list:
-    """[(tool dict, run)] this person may use."""
     wi = WebInteraction(member)
     trainer = has_role(wi, *TRAINER_ROLES, ADMIN_ROLE)
     evaluator = has_role(wi, EVALUATOR_ROLE, ADMIN_ROLE, *OFFICER_ROLES)
@@ -30310,7 +27951,7 @@ def web_tool_list(member, me: str | None) -> list:
 
     def add(ok, tid, group, title, desc, fields, run, confirm="", kw="", href=""):
         if wi.tech_wolf and group == "Drill team" and not has_role(wi, ADMIN_ROLE, drill=True):
-            ok = is_drill_officer(wi)   # (the Tech Wolf: everything but the Drill team - unless they're a Drill officer)
+            ok = is_drill_officer(wi)
         if ok:
             tools.append(({"id": tid, "group": group, "title": title, "desc": desc, "fields": fields,
                            "confirm": confirm, "keywords": kw, "href": href}, run))
@@ -30331,9 +27972,9 @@ def web_tool_list(member, me: str | None) -> list:
         if not picked:
             raise RuntimeError("Pick at least one requirement.")
         day = _fmt_date(v.get("day") or "") or f"{today.month}/{today.day}/{today.year}"
-        each = parse_each(v.get("each"), picked, lambda q: offs)   # the officer for EACH requirement
+        each = parse_each(v.get("each"), picked, lambda q: offs)
         for off, qs in group_by_officer(each).items():
-            try:   # (each officer confirms theirs by DM - unless they're the one recording it)
+            try:
                 w.out.append(_web_clean(await drill_submit(n, qs, off, day, member.id,
                                                            f"{member.display_name} (website)")))
             except RuntimeError as e:
@@ -30342,7 +27983,7 @@ def web_tool_list(member, me: str | None) -> list:
         offs = drill_officers()
     except Exception:
         offs = []
-    try:   # Drill members (incl. both-teams) record their own; Drill officers / Trainers / Admin anyone's. AL-only: no.
+    try:
         on_both = bool(me) and key(untag(me)) in both_teams()
         drill_ok = trainer or is_drill_officer(wi) or (bool(me) and (not is_al_side(me) or on_both))
     except Exception:
@@ -30391,14 +28032,14 @@ def web_tool_list(member, me: str | None) -> list:
         "reminders.", [],
         duties_web, kw="al weekly duties wolfpack wednesday ip tour ip pickup schedule notify", href="/duties?team=al")
 
-    def _sheet_chans(team):   # "Server · #channel" -> channel id, only where that team's bot can post
+    def _sheet_chans(team):
         try:
             out, first = {}, {}
             for g in duty_panel_servers(team):
                 for c in g["channels"]:
                     lab = f"{g['name']} · #{c['name']}"[:100]
                     (first if c["id"] == g["suggest"] else out)[lab] = c["id"]
-            return {**first, **out}   # (the suggested channel - Black Rope chat / announcements - comes first)
+            return {**first, **out}
         except Exception:
             return {}
 
@@ -30441,9 +28082,9 @@ def web_tool_list(member, me: str | None) -> list:
 
     async def skip_other(w, v):
         if admin and (v.get("excused") or "").startswith("Yes"):
-            _skip_excused.set(True)   # (a late call-out is logged Excused)
+            _skip_excused.set(True)
         if (v.get("why") or "").strip():
-            _skip_reason.set(v["why"].strip())   # (a late call-out: sent as an excuse request)
+            _skip_reason.set(v["why"].strip())
         sess = v["session"] if v["session"] in ("Morning", "Afternoon") else "Both"
         if _tomorrow(v):
             days = await web_days()
@@ -30491,7 +28132,6 @@ def web_tool_list(member, me: str | None) -> list:
         w.out.append(msg)
         if done:
             await log_change(f"{msg}, by {member.display_name} (website)")
-    # who / when first, then whatever un-excused late call-outs match (Morning, Afternoon - a blank date: all of theirs)
     by_nd = {}
     for x in pend_calls:
         nk, d = untag(x[3]).strip().lower(), acc_callout_day(x)
@@ -30539,7 +28179,7 @@ def web_tool_list(member, me: str | None) -> list:
 
     async def ready_eval(w, v):
         pos = None if v["position"] == "Auto" else pick(v["position"])
-        w.confirmed = v.get("reeval") == REEVAL_YES   # (the website's yes to "re-eval them anyway?")
+        w.confirmed = v.get("reeval") == REEVAL_YES
         await evals_run(w, "add" if v["act"] == "Put up for an eval" else "remove", v["name"], pos)
     add(trainer, "ready_eval", "Evals", "Ready For Eval list", "Put someone up for an eval, or take them off.",
         [_f("name", "Who?", "name"), _f("act", "What?", "select", ["Put up for an eval", "Take off the list"]),
@@ -30568,7 +28208,6 @@ def web_tool_list(member, me: str | None) -> list:
          _f("comments", "Comments", "textarea"),
          _f("evaluator", "Evaluator", "name", default=me or "")], end_eval, confirm="End this eval?", kw="/endeval eval result")
 
-    # ropes are Superflight Admin only (like /rope) - nobody else is offered them
     levels = {lab: r for lab, r in SET_LEVELS if admin or not lab.endswith(" Rope")}
 
     async def set_lvl(w, v):
@@ -30760,9 +28399,6 @@ def web_tool_list(member, me: str | None) -> list:
 
 
 def web_team_filter(tools: list, add, member, me, admin) -> list:
-    """The Teams page: Drill team tools for the Drill side, AL team tools for the AL side (from the roster). Only someone
-    on BOTH teams - or Superflight Admin - sees both; an AL officer does NOT see Drill and a Drill officer does NOT see
-    AL. 'My info' / 'Set myself Inactive' show under your own team. Officers also get 'Add someone to both teams'."""
     wi = WebInteraction(member)
     try:
         al_hold = al_officer_holders()
@@ -30776,15 +28412,13 @@ def web_team_filter(tools: list, add, member, me, admin) -> list:
         al_officer = bool(me and al_positions_of(me, al_hold))
     except Exception:
         al_officer = False
-    team_officer = admin or drill_officer or al_officer   # (for 'Add someone to both teams' - either officer)
+    team_officer = admin or drill_officer or al_officer
     k = key(untag(me)) if me else None
     m = roster_people(recent_all()).get(k) if k else None
     both = k in both_teams() if k else False
     side = track_of(m)
     drill_side = both or side == "Drill"
     al_side = both or side == "AL" or bool(k and k in al_side_names())
-    # each person only sees their own team's tools; only being on BOTH teams (or Superflight Admin) shows both.
-    # an AL officer does NOT see Drill, a Drill officer does NOT see AL .
     drill_access = admin or drill_officer or drill_side
     al_access = admin or al_officer or al_side
 
@@ -30804,7 +28438,7 @@ def web_team_filter(tools: list, add, member, me, admin) -> list:
     out = []
     for t, run in tools:
         if t["id"] in ("drill_info", "drill_inactive") and not drill_side and al_side:
-            t["group"] = "AL team"   # (their info lives on Drill Reqs' AL section - it's still 'my team')
+            t["group"] = "AL team"
         if t["group"] == "Drill team" and not drill_access:
             continue
         if t["group"] == "AL team" and not al_access:
@@ -30814,12 +28448,10 @@ def web_team_filter(tools: list, add, member, me, admin) -> list:
 
 
 def _sess_choice(v):
-    """'Morning' / 'Afternoon' / both, as the Discord commands take it."""
     return pick({"Morning": "Morning", "Afternoon": "Afternoon"}.get(v.get("session"), "Both"))
 
 
 def _find_discord(guild, q: str):
-    """A server member by their Discord username / display name (or @mention / id)."""
     q = (q or "").strip().lstrip("@").strip()
     if not guild or not q:
         return None
@@ -30834,17 +28466,13 @@ def _find_discord(guild, q: str):
     return hits[0] if len(hits) == 1 else None
 
 
-
 def web_more_tools(add, member, me, trainer, evaluator, admin):
-    """The rest of the Discord commands on the website: events + check-in, /available, /certs, /board,
-    /postboard, /undo, /iam, /trainer, /evaluator, /rope, /addcert, /set eval, /drillteam, /panels."""
     wi = WebInteraction(member)
     sess_f = lambda: _f("session", "Session", "select", list(SESSIONS))
     hall_f = lambda: _f("hall", "School house", "select", ["Both", *HALL_NAMES], "Both")
     hall_of = lambda v: None if v.get("hall") in (None, "", "Both") else v["hall"]
     choice = lambda x: app_commands.Choice(name=x, value=x)
 
-    # ---- events: check in (anyone linked) + Superflight Admin's /event
     opens = open_checkins()
     labels = {c["label"] + (f" ({c['late']})" if c["late"] else ""): c["eid"] for c in opens}
 
@@ -30903,7 +28531,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     add(admin, "event_codes", "Events", "Check-in codes", "The 4-digit code for every open event.", [], ev_codes,
         kw="/event code checkin")
 
-    # ---- looking things up (anyone)
     async def avail(w, v):
         await available.callback(w, choice(v["session"]), hall_of(v))
     add(True, "available", "Roster", "Who's available", "Not skipping, not away, not slotted, with certs.",
@@ -30990,7 +28617,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     add(not me, "iam", "People", "Link my Discord", "Tell the bot which roster name is you (once).",
         [_f("name", "Your roster name", "name")], iam_, kw="/iam link me")
 
-    # ---- Trainers tab / Evaluators list / ropes / certs
     async def tr_add(w, v):
         await addtrainer(w, (v.get("name") or "").strip() or None)
     add(trainer, "trainer_add", "People", "Add a trainer", "On the Trainers tab (blank = every C&S person missing).",
@@ -31026,7 +28652,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
         [_f("name", "Who's being evaluated?", "name"), _f("evaluator", "Evaluator", "name"),
          _f("session", "Session", "select", SESSION_PICK, "Both")], set_ev, kw="/set eval evaluator")
 
-    # ---- /drillteam (Drill Reqs tab)
     try:
         officer = is_drill_officer(wi)
     except Exception:
@@ -31038,7 +28663,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     officer = officer or master
     staff = officer or trainer
     drill_side = bool(me) and not is_al_side(me)
-    officer_ok = evaluator or master   # (Evaluators, Officers, Superflight Admin, the Drill Master)
+    officer_ok = evaluator or master
 
     def drill_name(typed):
         rows, _, _ = drill_read()
@@ -31081,7 +28706,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
             raise RuntimeError(f"**{untag(n)}** isn't on the {DRILL_TAB} tab.")
         w.out.append(f"✅ Info saved for **{untag(n)}** on the {DRILL_TAB} tab ({', '.join(fields)}).")
         await log_change(f"📋 {untag(n)}'s drill info updated ({', '.join(fields)}), by {member.display_name} (website)")
-    al_me = bool(me) and not drill_side and not staff   # (AL people: no Drill teams, no drill start)
+    al_me = bool(me) and not drill_side and not staff
     add(bool(me) or staff, "drill_info", "Drill team", "My info",
         "Phone, rank, graduation." if al_me else "Phone, rank, graduation (Drill: start date and teams).",
         ([_f("name", "Who? (blank = you)", "name", required=False)] if staff else []) + [
@@ -31196,8 +28821,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
             raise RuntimeError("Pick at least one requirement.")
         offs_ = [o.strip() for o in str(v.get("officer") or "").split(",") if o.strip()]
         if not (me and any(key(untag(me)) == key(untag(o)) for o in offs_)):
-            # not recorded by one of the officers named: like AL, the officer(s) confirm by DM first -
-            # one DM for the whole list - and it's ticked when one of them presses Yes
             w.out.append(_web_clean(await drill_submit(names, reqs_, v.get("officer") or "", day, member.id,
                                                        f"{member.display_name} (website)")))
             return
@@ -31207,7 +28830,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
                 out = await asyncio.to_thread(drill_bulk_tick, names, q, v["officer"], day,
                                               f"{member.display_name} (website)")
                 msgs.append(bulk_text(q, v["officer"], out))
-            notes = await asyncio.to_thread(sync_drill)   # (totals recounted)
+            notes = await asyncio.to_thread(sync_drill)
         msg = "\n".join(msgs)
         w.out.append(msg)
         await log_change(f"🎖️ Drill requirements (several people): {msg}, logged by {member.display_name} (website)"[:1900])
@@ -31221,7 +28844,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     except Exception:
         drill_people, drill_offs_now = [], []
     f_people = _f("people", "Who passed it? (add everyone)", "names", drill_people)
-    add(False, "drill_bulk", "Drill team", "Record requirements for several people",   # (taken off)
+    add(False, "drill_bulk", "Drill team", "Record requirements for several people",
         "Several people, one or more requirements. E.g. everyone who did Retreat and Reveille today.",
         [_f("req", "Requirement(s) they passed", "multi", list(DR_REQS)), f_people,
          _f("officer", "Which Drill officer(s) passed them?", "multi" if drill_offs_now else "text", drill_offs_now),
@@ -31248,7 +28871,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     async def dreq_add(w, v):
         async with write_lock:
             msg = await asyncio.to_thread(drill_req_add, v["name"])
-            notes = await asyncio.to_thread(sync_drill)   # (totals recounted)
+            notes = await asyncio.to_thread(sync_drill)
         w.out.append(msg)
         await log_change(f"{msg}, by {member.display_name} (website)", team="drill")
         if notes:
@@ -31284,7 +28907,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     add(True, "test_bot", "Drill team", "Test the bot", "Is the bot up and reading the sheet?", [], test_,
         kw="/drillteam test health")
 
-    # ---- /alteam (the AL Reqs tab)
     try:
         al_ws, al_grid, al_offs, al_people_now, _, _ = al_read()
         al_hold = al_officer_holders(al_offs)
@@ -31295,7 +28917,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
         al_hold, al_list, al_signers, al_people_now = {}, list(AL_DEFAULT_REQS), [], {}
     al_mine = al_positions_of(me, al_hold) if me else set()
     al_staff = admin or bool(al_mine)
-    al_wolf = admin or bool(al_mine & set(AL_FULL))   # (everything AL: Req Wolf, Commander / Vice, Tech Wolf)
+    al_wolf = admin or bool(al_mine & set(AL_FULL))
     al_on_tab = bool(me) and key(untag(me)) in al_people_now
     al_names = [q for _, q, _ in al_list]
     my_row = al_people_now.get(key(untag(me))) if me else None
@@ -31306,7 +28928,6 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
     except Exception:
         _drill_offs_al = []
     signers_by_req = {q: al_signers_for(w_, al_hold, _drill_offs_al) for _, q, w_ in al_list}
-    # the requirement choices under their rope's heading (Clear / Green / Yellow / Red Rope)
     al_groups = [[f"{ph} Rope", [q for p_, q, _ in al_list if p_ == ph]] for ph in AL_PHASES
                  if any(p_ == ph for p_, _, _ in al_list)]
     grouped = lambda fld: dict(fld, groups=al_groups)
@@ -31323,7 +28944,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
             raise RuntimeError("Pick at least one requirement.")
         today_ = dt.datetime.now(TZ).date()
         day = _fmt_date(v.get("day") or "") or f"{today_.month}/{today_.day}/{today_.year}"
-        each = parse_each(v.get("each"), picked, lambda q: signers_by_req.get(q) or [])   # a signer EACH
+        each = parse_each(v.get("each"), picked, lambda q: signers_by_req.get(q) or [])
         for signer, qs in group_by_officer(each).items():
             try:
                 w.out.append(_web_clean(await al_submit(n, qs, signer, day, member.id,
@@ -31361,7 +28982,7 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
         await log_change(f"🐺 AL requirements (several people): {msg}, logged by {member.display_name} (website)"[:1900])
         client.loop.create_task(al_sync_now())
     al_people_names = sorted({untag(d.get("Name") or "") for d in al_people_now.values() if d.get("Name")}, key=str.lower)
-    add(False, "al_bulk", "AL team", "Record requirements for several people",   # (taken off)
+    add(False, "al_bulk", "AL team", "Record requirements for several people",
         "Several people, one or more AL requirements. Anyone whose rope hasn't unlocked one is skipped for it.",
         [grouped(_f("req", "Requirement(s) they passed", "multi", al_names)),
          _f("people", "Who passed it? (add everyone)", "names", al_people_names),
@@ -31468,13 +29089,12 @@ def web_more_tools(add, member, me, trainer, evaluator, admin):
             required=False)],
         al_off, kw="/alteam officer position req wolf pack liaison curator tech wolf commander")
 
-    web_log_channel_tool(add, member, me)   # (Settings: the Drill Master / AL Commander's log channel)
-    web_comm_settings_tool(add, admin)      # (Settings: every checkbox on the Communication tab)
-    web_bot_settings_tool(add, admin)       # (Settings: the times / limits that used to be fixed in the code)
-    web_halls_tool(add, admin)              # (Settings: rename / add / remove a school house)
-    web_reminder_times_tool(add, admin)     # (Settings: add / remove reminder times)
+    web_log_channel_tool(add, member, me)
+    web_comm_settings_tool(add, admin)
+    web_bot_settings_tool(add, admin)
+    web_halls_tool(add, admin)
+    web_reminder_times_tool(add, admin)
 
-    # ---- /panels (Superflight Admin): post a button panel in a channel
     servers = _web_servers(member)
     kinds = {f"Skip panel: {k}": ("skip", k) for k in PANEL_KINDS}
     kinds.update({PANEL_JOIN: ("join", None), PANEL_LINK: ("link", None)})
@@ -31508,7 +29128,6 @@ _push_cache = {"t": 0.0, "v": None}
 
 
 def comm_settings_now() -> dict:
-    """{setting key: on?} - every checkbox on the Communication tab (the push ones cached a minute)."""
     if _push_cache["v"] is None or time.time() - _push_cache["t"] > 60:
         _push_cache.update(v=read_push_settings(), t=time.time())
     b = comm_boxes()
@@ -31518,7 +29137,6 @@ def comm_settings_now() -> dict:
 
 
 def comm_settings_write(vals: dict, run_auto: bool, run_roles: bool) -> list:
-    """Ticks / unticks the Communication tab's boxes (only the ones that change). Lines for the reply."""
     now = comm_settings_now()
     ws, _ = ensure_links_tab()
     cells, lines = [], []
@@ -31542,7 +29160,6 @@ def comm_settings_write(vals: dict, run_auto: bool, run_roles: bool) -> list:
 
 
 def web_comm_settings_tool(add, admin):
-    """The website's Settings: every checkbox on the Communication tab (Superflight Admin)."""
     if not admin:
         return
     try:
@@ -31562,7 +29179,7 @@ def web_comm_settings_tool(add, admin):
 
     async def run(w, v):
         times, bad = {}, []
-        for k, label in tkeys:   # the times: checked first - nothing is saved if one is wrong
+        for k, label in tkeys:
             raw = (v.get(f"t_{k}") or "").strip()
             if not raw:
                 continue
@@ -31599,9 +29216,6 @@ def web_comm_settings_tool(add, admin):
         run, kw="settings communication auto push assign marching roles rollover self repair heal off switch time")
 
 
-# Settings -> Bot timings & limits (website, Superflight Admin): the times and numbers that used to be fixed in
-# the code. Saved in bot_settings.json and applied at startup; anything not in the file keeps the code's default.
-# (key, label, kind, global, its dict key or None, (lowest, highest), help). kind: time / times (a list) / int / hours
 BOT_SETTINGS = [
     ("eval_Morning", "End-eval reminder times · Morning", "times", "EVAL_REMIND_AT", "Morning", ((6, 0), (23, 59)),
      "The Eval Officer gets a DM at each time while a Morning eval hasn't been ended"),
@@ -31669,20 +29283,17 @@ BOT_SETTINGS = [
     ("hist_keep", "Website History: entries shown", "int", "HISTORY_KEEP", None, (100, 5000), ""),
     ("hist_evals", "Website History: newest evals always shown", "int", "EVAL_HISTORY_SHOWN", None, (0, 1000), ""),
 ]
-_BS_SCALE = {"hours": 3600, "mins": 60}   # stored in seconds in the code, shown / saved in hours / minutes
-_BS_TUPLE = {"STRIKE_WHATS"}   # (kept as a tuple in the code)
+_BS_SCALE = {"hours": 3600, "mins": 60}
+_BS_TUPLE = {"STRIKE_WHATS"}
 
 
 def _strikes_changed():
-    """The tracker's banner reads STRIKE_LIMIT, and its yellow / red rows are sheet color rules - both redone."""
     global TRK_RULES
     TRK_RULES = _trk_rules()
     style_tracker(acc_tab())
 
 
 def _duties_changed(old: list):
-    """The Drill tab's WEEKLY DUTIES section is read by column: names move with their duty, a new one starts empty,
-    a removed one's column is cleared."""
     global WEEKLY_DUTIES
     new, WEEKLY_DUTIES = WEEKLY_DUTIES, list(old)
     lists = duties_read("drill")
@@ -31695,7 +29306,7 @@ def _duties_changed(old: list):
             for r in range(depth)]
     ws.batch_update([{"range": f"{a1(0, c0)}:{a1(1 + depth, c0 + w - 1)}",
                       "values": [[DUTY_TITLE] + [""] * (w - 1), new + [""] * (w - len(new))] + body}], value_input_option="RAW")
-    if len(old) > len(new):   # (the title bar was merged over the old width)
+    if len(old) > len(new):
         book.batch_update({"requests": [{"unmergeCells": {"range": {
             "sheetId": ws.id, "startRowIndex": 0, "endRowIndex": 1, "startColumnIndex": c0,
             "endColumnIndex": c0 + len(old)}}}]})
@@ -31703,7 +29314,6 @@ def _duties_changed(old: list):
     MIRROR.wrote([DRILL_TAB])
 
 
-# run after that setting changes (website save only) - gets the old value
 BOT_SETTING_AFTER = {"strikes": lambda old: _strikes_changed(), "strike_whats": lambda old: _strikes_changed(),
                      "strike_months": lambda old: _strikes_changed(), "duties": _duties_changed}
 
@@ -31723,7 +29333,6 @@ def _bs_set(name, sub, val):
 
 
 def _bs_text(kind, v) -> str:
-    """The current value as the website shows it."""
     if kind == "time":
         return hm_text(v.hour, v.minute)
     if kind == "hm":
@@ -31742,7 +29351,6 @@ def _bs_text(kind, v) -> str:
 
 
 def _bs_parse(kind, raw, rng):
-    """Website text -> (value, None) or (None, why not)."""
     if kind == "lines":
         out = list(dict.fromkeys(x.strip() for x in raw.splitlines() if x.strip()))
         if not rng[0] <= len(out) <= rng[1]:
@@ -31842,13 +29450,12 @@ def load_bot_settings():
         if k in d:
             try:
                 _bs_set(name, sub, _bs_from_json(kind, d[k]))
-            except Exception as e:   # (a bad value keeps the code's default)
+            except Exception as e:
                 print(f"bot setting {k}:", repr(e))
-    globals()["TRK_RULES"] = _trk_rules()   # (the strike settings are in its text)
+    globals()["TRK_RULES"] = _trk_rules()
 
 
 def save_bot_settings(changes: dict) -> list:
-    """{key: value} -> saved and in effect now. Lines for the reply."""
     try:
         with open(BOT_SETTINGS_FILE, encoding="utf-8") as fh:
             d = json.load(fh)
@@ -31870,7 +29477,7 @@ def save_bot_settings(changes: dict) -> list:
             if k in BOT_SETTING_AFTER:
                 try:
                     BOT_SETTING_AFTER[k](old)
-                except Exception as e:   # (saved and in effect; only the sheet's look didn't follow yet)
+                except Exception as e:
                     lines.append(f"⚠️ {label}: saved, but updating the sheet failed ({e})")
     if lines:
         with _save_open(BOT_SETTINGS_FILE, "w", encoding="utf-8") as fh:
@@ -31882,13 +29489,12 @@ load_bot_settings()
 
 
 def web_bot_settings_tool(add, admin):
-    """The website's Settings: every time / number in BOT_SETTINGS (Superflight Admin)."""
     if not admin:
         return
 
     async def run(w, v):
         changes, bad = {}, []
-        for k, label, kind, name, sub, rng, _ in BOT_SETTINGS:   # all checked first - nothing saved if one is wrong
+        for k, label, kind, name, sub, rng, _ in BOT_SETTINGS:
             raw = (v.get(k) or "").strip()
             if not raw or raw == _bs_text(kind, _bs_get(name, sub)):
                 continue
@@ -31923,7 +29529,7 @@ def web_bot_settings_tool(add, admin):
         return f"{h}. {extra}" if extra else h
     fields = [_f(k, label, "textarea" if kind == "lines" else "text", default=_bs_text(kind, _bs_get(name, sub)),
                  required=False, help=help_(kind, rng, extra))
-              for k, label, kind, name, sub, rng, extra in BOT_SETTINGS if kind != "times"]   # (Reminder times form)
+              for k, label, kind, name, sub, rng, extra in BOT_SETTINGS if kind != "times"]
     add(True, "bot_settings", "Settings", "Bot timings & limits",
         "Times and numbers that used to be fixed in the code (reminder times have their own form): session over "
         "times, Skip panel close / auto-post, Reveille / Retreat, MID / Guide / eval limits, strikes, check-ins, "
@@ -31933,18 +29539,11 @@ def web_bot_settings_tool(add, admin):
                         "sign up days keep evaluator pair suggestion march")
 
 
-# ------------------------------------------------------------- Settings -> Halls (website, Superflight Admin)
-# Rename / add / remove a Morning school house. The sheet is changed first (Morning tabs' flight columns and hall
-# headers, every roster's school-house column - values, header, dropdown - and the Positions / Priority / Ready For
-# Eval tabs), then the list is saved in bot_settings.json and the bot restarts (systemd: back in ~10 s) - the hall
-# names are read once, while the code loads. Positions / Priority rebuild themselves after the restart.
 def _hall_roster_tabs() -> list:
     return [w for w in book.worksheets() if w.title in SESSIONS or NEXT_TITLE_RE.match(w.title)]
 
 
 def _hall_house_fix(ws, names: list, rename: dict) -> list:
-    """One roster tab's school-house column: values renamed ({old lower: new}), header, dropdown (the halls + the
-    statuses it already offered). Returns the batch requests (values go in as cells)."""
     g = ws.get_all_values()
     lay = Layout(ws.title, g)
     c = lay.cols.get("house")
@@ -31975,7 +29574,6 @@ def _hall_house_fix(ws, names: list, rename: dict) -> list:
 
 
 def _set_cells(ws, cells: list) -> list:
-    """[(row, col, value)] -> updateCells requests (False / True = a checkbox value)."""
     out = []
     for r, c, v in cells:
         val = {"boolValue": v} if isinstance(v, bool) else {"stringValue": v}
@@ -31986,7 +29584,6 @@ def _set_cells(ws, cells: list) -> list:
 
 
 def _hall_cols(g) -> dict:
-    """{hall lower: label column of its flights} on a Morning tab."""
     lay = Layout("Morning", g)
     out = {}
     for f in lay.flights:
@@ -31996,7 +29593,6 @@ def _hall_cols(g) -> dict:
 
 
 def _hall_text_rename(tab: str, row_test, old: str, new: str) -> list:
-    """Cells on `tab` whose text is exactly `old` (in rows row_test(r) says) -> `new`. Returns requests."""
     ws = _find_tab(tab)
     if not ws:
         return []
@@ -32006,7 +29602,6 @@ def _hall_text_rename(tab: str, row_test, old: str, new: str) -> list:
 
 
 def halls_change(act: str, hall: str, new: str, move_to: str) -> list:
-    """Does the sheet part of a hall change (see above). Returns lines for the reply; the caller saves + restarts."""
     lines, reqs = [], []
     if act == "rename":
         names = [new if h == hall else h for h in HALL_NAMES]
@@ -32023,7 +29618,7 @@ def halls_change(act: str, hall: str, new: str, move_to: str) -> list:
                 reqs += _set_cells(ws, [(r, c, f"{new} Hall") for r in range(len(g)) for c in range(len(g[r]))
                                         if g[r][c].strip().lower() == f"{hall} hall".lower()])
             elif act == "add":
-                c = max(cols.values())   # the last hall's flights: copied to new columns right after it
+                c = max(cols.values())
                 meta = book.fetch_sheet_metadata(params={
                     "ranges": f"'{ws.title}'!{a1(0, c)}:{a1(0, c + 3)}", "includeGridData": "true",
                     "fields": "sheets(data(columnMetadata(pixelSize)))"})
@@ -32040,7 +29635,7 @@ def halls_change(act: str, hall: str, new: str, move_to: str) -> list:
                                                    "properties": {"pixelSize": w}, "fields": "pixelSize"}}
                     for i, w in enumerate(widths)]})
                 cells = []
-                for r in range(len(g)):   # the copy: its own hall header, empty flights (all None - turn them on)
+                for r in range(len(g)):
                     if cell(g, r, c + 1).strip().lower().endswith(" hall") and not cell(g, r, c):
                         cells.append((r, c + 5, f"{new} Hall"))
                     if cell(g, r, c) == "Flight":
@@ -32063,7 +29658,7 @@ def halls_change(act: str, hall: str, new: str, move_to: str) -> list:
                                      + ", ".join(gone))
                     book.batch_update({"requests": [{"deleteDimension": {"range": {
                         "sheetId": ws.id, "dimension": "COLUMNS", "startIndex": c, "endIndex": c + 4}}}]})
-        reqs += _hall_house_fix(ws, names, rename)   # (after the column changes: it reads the tab again)
+        reqs += _hall_house_fix(ws, names, rename)
         if reqs:
             book.batch_update({"requests": reqs})
             reqs = []
@@ -32072,7 +29667,7 @@ def halls_change(act: str, hall: str, new: str, move_to: str) -> list:
         reqs += _hall_text_rename(PRIORITY_TAB, lambda r: r == PRI_HEAD - 1, f"Morning · {hall}", f"Morning · {new}")
     if act != "add":
         reqs += _hall_text_rename(EVAL_TAB, lambda r: r >= EVAL_FIRST_ROW, hall, rename[hall.lower()])
-    if act == "remove":   # its Guide list's names go onto the hall they move to (the Positions tab rebuilds)
+    if act == "remove":
         ws = _find_tab(POSITIONS_TAB)
         g = ws.get_all_values() if ws else []
         head = {cell(g, 1, c): c for c in range(len(g[1]))} if len(g) > 1 else {}
@@ -32104,8 +29699,6 @@ def save_halls(names: list):
 
 
 def web_reminder_times_tool(add, admin):
-    """Settings -> Reminder times: pick the session (Morning / Afternoon / Both), add times, tick times to
-    remove - the end-eval reminder lists (the 'times' settings)."""
     if not admin:
         return
     per = {sub: (k, name, sub, rng) for k, label, kind, name, sub, rng, _ in BOT_SETTINGS
@@ -32116,7 +29709,7 @@ def web_reminder_times_tool(add, admin):
     now_by = {**now, both: sorted(set(sum(now.values(), [])), key=lambda x: parse_hm(x))}
 
     async def run(w, v):
-        which = v.get("session") or next((x for x in pick if x in str(v.get("which") or "")), "")   # (old form)
+        which = v.get("session") or next((x for x in pick if x in str(v.get("which") or "")), "")
         if which not in pick:
             raise RuntimeError("Pick the session the reminder is for.")
         sessions = list(per) if which == both else [which]
@@ -32150,7 +29743,7 @@ def web_reminder_times_tool(add, admin):
               {**_f("remove", "Remove these times (optional)", "multi", [], required=False,
                     help="Tick the times to take away"),
                "dependsOn": "session", "optionsBy": now_by}]
-    add(True, "reminder_times", "Settings", "Update reminder times",   # (the title is the button's text too)
+    add(True, "reminder_times", "Settings", "Update reminder times",
         "End-eval reminders: the Eval Officer gets a DM at each time while that session's eval hasn't been ended. Now: "
         + " · ".join(f"{sess}: {', '.join(t) or 'none'}" for sess, t in now.items()),
         fields, run, kw="settings reminder reminders time times add remove eval end eval morning afternoon session")
@@ -32192,7 +29785,7 @@ def web_halls_tool(add, admin):
         lines.append("🔄 The bot restarts now to use the new halls - back in about 15 seconds.")
         w.out.append("\n".join(lines))
         await log_change("⚙️ Halls (website):\n" + "\n".join(lines) + f"\nBy {w.user.display_name}")
-        asyncio.get_running_loop().call_later(4, os._exit, 0)   # (exit 0: systemd restarts it, no crash alert)
+        asyncio.get_running_loop().call_later(4, os._exit, 0)
     fields = [_f("act", "What do you want to do?", "select", list(acts), "Rename a hall"),
               _f("hall", "Which hall? (rename / remove)", "select", HALL_NAMES, HALL_NAMES[0], required=False),
               _f("new", "New name (rename / add)", required=False, help="Like Smith - 'Hall' is added on the sheet"),
@@ -32205,12 +29798,10 @@ def web_halls_tool(add, admin):
 
 
 def web_log_channel_tool(add, member, me):
-    """'Set log channel': the AL Commander picks where AL Bot posts the AL team's log lines, the Drill Master where
-    Drill Bot posts the Drill team's - Superflight Admin can set both. (The main log channel still gets everything.)"""
     wi = WebInteraction(member)
     can = []
     try:
-        sfa = has_role(wi, ADMIN_ROLE)   # (Superflight Admin sees and can set both)
+        sfa = has_role(wi, ADMIN_ROLE)
         if has_role(wi, ADMIN_ROLE, drill=True) or is_drill_master(wi):
             can.append("Drill Bot")
         if sfa or (me and al_positions_of(me, al_officer_holders()) & {"AL Commander", "Tech Wolf"}):
@@ -32270,8 +29861,6 @@ def web_log_channel_tool(add, member, me):
 
 
 def _discord_field(member):
-    """'Their Discord account' with autofill: every (non-bot) member of the server - their username, shown with
-    their server name."""
     f = _f("discord", "Their Discord account", "discord", help="Start typing - their username or server name")
     people = [m for m in (member.guild.members if member.guild else []) if not m.bot]
     people.sort(key=lambda m: (m.display_name or m.name).lower())
@@ -32281,8 +29870,6 @@ def _discord_field(member):
 
 
 def web_roster_tools(add, member, me, trainer, evaluator, admin):
-    """Everything else in /roster, on the website too (same code as the Discord menu)."""
-    # ---- Superflight Admin: running the roster
     async def auto(w, v):
         await autoassign_run(w, _sess_choice(v), v["stretch"] == STRETCH_PICK[0], _tomorrow(v))
     add(admin, "autoassign", "Roster", "Auto-assign", "Fills the whole roster from the sheet (keeps who's placed).",
@@ -32339,7 +29926,6 @@ def web_roster_tools(add, member, me, trainer, evaluator, admin):
          _discord_field(member),
          _f("name", "Roster name (to link)", "name", required=False)], link_, kw="/roster link unlink iam discord")
 
-    # ---- Evaluators / Officers / Admin
     async def evtag(w, v):
         await eval_tag_run(w, _tomorrow(v), v["session"], v["who"], v["act"])
     add(evaluator, "eval_tags", "Evals", "Eval tags", "Tag an eval pair (the partner gets the other tag) or clear them.",
@@ -32348,7 +29934,6 @@ def web_roster_tools(add, member, me, trainer, evaluator, admin):
          _f("act", "They are...", "select", [EVT_EVALUEE, EVT_OFFICER, EVT_CLEAR], EVT_EVALUEE)], evtag,
         kw="/roster eval tags evaluee eval officer")
 
-    # ---- Trainers (and Admin): the people side
     async def add_person(w, v):
         await addtrainee(w, v["name"], pick(v["hall"]), v["role"] or NEW_ROLE, v.get("room") or None)
     add(trainer, "trainee_add", "People", "Add a new person", "Puts a new trainee on both rosters.",
@@ -32412,8 +29997,6 @@ def web_roster_tools(add, member, me, trainer, evaluator, admin):
         kw="/roster room manor floor bay")
 
 
-# ---- pinned tools on the website: each Discord account's own favorites, kept on the bot's server (so they follow
-# the person to any device / every sign-in). {discord id: [tool ids in pin order]}
 WEB_PINS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web_pins.json")
 _pins_lock = threading.Lock()
 
@@ -32455,14 +30038,12 @@ async def web_history(request, member, me, data):
                             "logged_by": row[4], "at": row[5], "undone": row[2].startswith("❌")})
     except Exception as e:
         print("history (AL):", repr(e))
-    # evals first: the newest EVAL_HISTORY_SHOWN evals are always in the list, then Drill / AL and the older
-    # evals, and bot log messages only fill whatever room is left
     evs = sorted(await eval_history(), key=_hist_sort_key, reverse=True)
     rest = sorted(entries + evs[EVAL_HISTORY_SHOWN:], key=_hist_sort_key, reverse=True)
     entries = evs[:EVAL_HISTORY_SHOWN] + rest[:max(0, HISTORY_KEEP - EVAL_HISTORY_SHOWN)]
     logs_ = await asyncio.to_thread(log_history)
     entries += logs_[:max(0, HISTORY_KEEP - len(entries))]
-    entries.sort(key=_hist_sort_key, reverse=True)   # (stable: each log's own newest-first order kept within a day)
+    entries.sort(key=_hist_sort_key, reverse=True)
     tools = {t["id"] for t, _ in await asyncio.to_thread(web_tool_list, member, me)}
     try:
         al_now = [q for _, q, _ in al_reqs()]
@@ -32513,7 +30094,7 @@ async def web_ceremony(request, member, me, data):
                           "t": dt.datetime.now(TZ).isoformat()})
             msg = f"Added {untag(n)} ({'rope up: ' + rope if act == 'rope' else 'de-rope'})" + \
                 (f", ceremony {day_text(dt.date.fromisoformat(d))}." if d else ".")
-        elif op == "redate":   # a whole ceremony moves to another date (or loses its date)
+        elif op == "redate":
             frm, to = cer_date(data.get("from")), cer_date(data.get("to"))
             if str(data.get("to") or "").strip() and not to:
                 return web.json_response({"error": f"Couldn't read the date {data.get('to')}."}, status=400)
@@ -32567,10 +30148,6 @@ async def web_ceremony(request, member, me, data):
 
 
 def duty_panel_servers(team: str = "drill") -> list:
-    """Where the sign-up panel can go: [{id, name, channels: [{id, name}], suggest: a channel id to default to}]. Only
-    servers THIS team's bot is in, and only channels it can post in (so AL can't offer the Drill server - AL Bot isn't
-    there). Drill puts Black-Rope servers first and defaults to the Black Rope chat; AL defaults to an announcements
-    channel."""
     out = []
     c = side_clients.get(DUTY_TEAMS[team]["bot"])
     guilds = list(c.guilds) if (c and c.is_ready()) else list(client.guilds)
@@ -32582,7 +30159,7 @@ def duty_panel_servers(team: str = "drill") -> list:
         if not chans:
             continue
         ann = None
-        if team == "drill":   # the Black Rope chat first (that's where Drill's sign-ups go - 11/30)
+        if team == "drill":
             ann = next((ch for ch in chans if "black" in ch.name.lower() and "rope" in ch.name.lower()), None)
         ann = ann or next((ch for ch in chans if "announcement" in ch.name.lower()), None) or \
             next((ch for ch in chans if "announce" in ch.name.lower()), None)
@@ -32592,7 +30169,6 @@ def duty_panel_servers(team: str = "drill") -> list:
 
 
 def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
-    """An officer's change on the website board. Returns (detail, message). RuntimeError = why not."""
     with _flag_lock:
         d = flag_load()
         x = d.get(xid)
@@ -32624,7 +30200,7 @@ def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
                 raise RuntimeError(f"There's no {cer} on the flag detail that day.")
             return cer, pos
 
-        def where(cer):   # the spot this person has at that ceremony, or None
+        def where(cer):
             b = st["board"][cer]
             for p in FLAG_CERS[cer]:
                 if b[p] and key(untag(b[p])) == k:
@@ -32650,7 +30226,7 @@ def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
             else:
                 b[pos] = nm
 
-        def welcome(cer):   # an officer put them there: they're going, and not 'taken off' that ceremony any more
+        def welcome(cer):
             st["removed"][cer] = [n for n in st["removed"].get(cer, []) if key(untag(n)) != k]
             st["callouts"][cer] = [n for n in st["callouts"][cer] if key(untag(n)) != k]
             if k not in flag_pool(st, people, cer):
@@ -32663,7 +30239,7 @@ def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
                 take(cer, pos, k)
             if not any(key(untag(n)) == k for n in st["removed"][cer]):
                 st["removed"][cer].append(name)
-            flag_fill(x, people)   # (their spot refills right away)
+            flag_fill(x, people)
             flag_save(d)
             return x, f"➖ {name} taken off {cer} on {flag_day_label(day)} (they won't be put back there)."
         if op in ("move", "add"):
@@ -32680,7 +30256,7 @@ def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
                 return x, ""
             b = st["board"][tc]
             other = b[tp] if tp != FLAG_RG_KEY else ""
-            swap = bool(other) and fc == tc   # (same ceremony: the other person takes this one's old spot)
+            swap = bool(other) and fc == tc
             if swap and fp != FLAG_RG_KEY:
                 ok_ = people.get(key(untag(other)), {}).get("kind", "prospect")
                 if not flag_ok_for(fp, ok_):
@@ -32693,13 +30269,13 @@ def flag_board_op(xid: str, op: str, data: dict, people: dict) -> tuple:
             welcome(tc)
             if swap:
                 put(fc, fp, other)
-            if tp == FLAG_RG_KEY:   # (an officer made them a Road Guard: the refill won't pull them back up)
+            if tp == FLAG_RG_KEY:
                 rgp.setdefault(tc, []).append(name)
             pins = st.setdefault("pinned", {c: [] for c in FLAG_CERS})
             for c_, p_ in ((tc, tp), (fc, fp) if swap else (None, None)):
                 if c_ and p_ != FLAG_RG_KEY and p_ not in pins.setdefault(c_, []):
                     pins[c_].append(p_)
-            flag_fill(x, people)   # (a spot someone was moved off refills)
+            flag_fill(x, people)
             flag_save(d)
             spot = "Road Guard" if tp == FLAG_RG_KEY else tp
             return x, (f"🚩 {name} → {tc} {spot} on {flag_day_label(day)}"
@@ -32795,7 +30371,7 @@ async def web_flag(request, member, me, data):
                         flag_save(d)
                     msg = f"🚩 Flag detail for **{flag_week_label(x)}** made (not posted in Discord)."
                 xid = x["id"]
-                await flag_refresh_panels()   # (the sign-up panels show the new week)
+                await flag_refresh_panels()
                 await log_change(f"{msg}, by {member.display_name} (website)")
             else:
                 async with write_lock:
@@ -32863,7 +30439,7 @@ async def web_duties(request, member, me, data):
                           None)
                 if not ch:
                     return web.json_response({"error": "Pick a channel."}, status=400)
-                if str(data.get("day") or "").strip():   # a day: a sign-up sheet for that day, every duty
+                if str(data.get("day") or "").strip():
                     x = day_sign_new(team, DAY_SIGN_ALL, "", str(data.get("day")), str(DUTY_SIGNUP_MAX),
                                      str(data.get("note") or ""))
                     x["caps"] = {d: duty_cap(team, d) for d in x["slots"]}
@@ -32928,16 +30504,12 @@ async def web_pin(request, member, me, data):
     return web.json_response({"pins": pins})
 
 
-# ---- optional Google sign-in for the website. A Google account is linked to a Discord account only while
-# that person is signed in with Discord; signing in with Google then opens the same Discord account. Keyed by
-# Google's permanent account id ('sub' - an email can change hands), one Google account per Discord account.
 GOOGLE_LINKS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "google_links.json")
 _google_lock = threading.Lock()
 _GOOGLE_SUB = re.compile(r"[0-9A-Za-z_-]{1,255}")
 
 
 def google_links() -> dict:
-    """{google sub: {"uid": Discord id, "email", "at"}}"""
     try:
         with open(GOOGLE_LINKS_FILE, encoding="utf-8") as f:
             return json.load(f)
@@ -32946,7 +30518,6 @@ def google_links() -> dict:
 
 
 def google_link(uid: int, sub: str, email: str) -> str | None:
-    """Links this Google account to this Discord account (replacing the one they had). An error to show, or None."""
     with _google_lock:
         d = google_links()
         had = d.get(sub)
@@ -33001,8 +30572,6 @@ async def web_google(request, member, me, data):
 
 
 async def web_google_login(request):
-    """POST {sub} from the website's Google sign-in (signed, before anyone is signed in): the linked Discord account
-    if it's still in the server - {id, name} - or 404. Never creates an account."""
     from aiohttp import web
     body = await request.read()
     uid = _web_check(request, body)
@@ -33032,7 +30601,7 @@ async def web_tool(request, member, me, data):
         return web.json_response({"error": "You can't use that tool (or it doesn't exist)."}, status=403)
     tool, run = tools[tid]
     v = {k: str(x) for k, x in (data.get("values") or {}).items() if isinstance(x, (str, int, float))}
-    for f in tool["fields"]:   # a required choice sent blank (a page opened before an update) = the one shown picked
+    for f in tool["fields"]:
         if f["required"] and f.get("default") and not v.get(f["key"], "").strip():
             v[f["key"]] = str(f["default"])
     missing = [f["label"] for f in tool["fields"] if f["required"] and not v.get(f["key"], "").strip()
@@ -33048,12 +30617,7 @@ async def web_tool(request, member, me, data):
     return web.json_response({"messages": wi.out or ["Done."]})
 
 
-# ---- the website's Evaluators page (Superflight Admin): the Evaluators list in priority order - drag names up or
-# down and save. The list's order IS the priority (the first free evaluator from the top is picked, own hall first).
-# Saving writes the names back into the same rows in the new order; the Morning / Afternoon boxes beside them are
-# per-row formulas, so they follow the names.
 def evaluators_view() -> list:
-    """[{name, morning, afternoon}] top to bottom."""
     _, et = load_evals()
     if et.ev_col is None:
         return []
@@ -33086,7 +30650,7 @@ async def web_evaluators_save(request, member, me, data):
         await removeevaluator(wi, str(data["remove"]))
         return web.json_response({"messages": wi.out, "evaluators": await asyncio.to_thread(evaluators_view)})
     order = [str(x) for x in (data.get("order") or [])]
-    if isinstance(data.get("priority"), list):   # who's Priority (the rest are picked in a random order)
+    if isinstance(data.get("priority"), list):
         was = eval_priority()
         now = {key(untag(str(x))) for x in data["priority"]}
         if now != was:
@@ -33125,7 +30689,7 @@ async def start_sync_server():
     app = web.Application(client_max_size=64 * 1024)
     app.router.add_post("/sheet-edit", sheet_ping)
     app.router.add_get("/sheet-edit", lambda r: web.Response(text="ok"))
-    if WEB_API_SECRET:   # the website's requests (signed - see web_route)
+    if WEB_API_SECRET:
         app.router.add_get("/web/me", web_me)
         app.router.add_post("/web/skip", web_skip)
         app.router.add_post("/web/status", web_status)
@@ -33161,7 +30725,7 @@ _started = False
 @client.event
 async def on_ready():
     global _started
-    if _started:  # on_ready runs again after every Discord reconnect - setup only once
+    if _started:
         return
     _started = True
     global _sheet_event, _main_loop
@@ -33172,7 +30736,7 @@ async def on_ready():
         await alert("Couldn't start listening for sheet edits (the minute check still runs)", e)
     try:
         if MIRROR.titles():
-            await asyncio.to_thread(MIRROR.check, None, "startup")   # the saved copy, brought up to date
+            await asyncio.to_thread(MIRROR.check, None, "startup")
     except Exception as e:
         print("startup sheet sync failed:", repr(e))
     client.loop.create_task(mirror_poll_loop())
@@ -33210,33 +30774,33 @@ async def on_ready():
     client.loop.create_task(tracker_loop())
     client.loop.create_task(drill_loop())
     client.loop.create_task(schedule_loop())
-    apply_role_renames()   # (Role Key renames from before a restart)
-    client.loop.create_task(role_key_loop())   # (the Role Key, followed everywhere)
+    apply_role_renames()
+    client.loop.create_task(role_key_loop())
     client.loop.create_task(positions_repair_loop())
     client.loop.create_task(rooms_loop())
     client.loop.create_task(skip_panel_expiry_loop())
     client.loop.create_task(skip_panel_label_loop())
     client.loop.create_task(next_day_loop())
     client.loop.create_task(pic_warm_loop())
-    client.loop.create_task(history_loop())   # (#evals + #logs, kept for the website's History page)
+    client.loop.create_task(history_loop())
     client.loop.create_task(keep_warm_loop())
-    client.loop.create_task(marked_out_loop())   # (Status / Skipping set by hand on a slotted person: refilled)
-    client.loop.create_task(hand_edit_log_loop())   # (hand edits on the sheet -> the log channel, short)
+    client.loop.create_task(marked_out_loop())
+    client.loop.create_task(hand_edit_log_loop())
     client.loop.create_task(duty_reminder_loop())
-    client.loop.create_task(alt_loop())   # (the AL Tracker sheet - attendance, duties, feedback)
-    client.loop.create_task(flag_reminder_loop())   # (flag detail: Reveille 05:40 / Retreat 16:30 DMs)
-    client.loop.create_task(event_reminder_loop())   # (Drill server event reminders - Drill Bot)   # (weekly duty reminders - Drill tab)
-    client.loop.run_in_executor(None, lambda: (time.sleep(40), duties_restyle_once()))   # (once: the section's look)   # (the reads a form needs - so buttons answer inside Discord's 3 s)   # (website roster pictures, redrawn when their tab changes)
-    client.add_view(SkipPanel())   # the skip panel's buttons keep working across restarts
+    client.loop.create_task(alt_loop())
+    client.loop.create_task(flag_reminder_loop())
+    client.loop.create_task(event_reminder_loop())
+    client.loop.run_in_executor(None, lambda: (time.sleep(40), duties_restyle_once()))
+    client.add_view(SkipPanel())
     client.add_dynamic_items(PostRosterButton, EndEvalReminderButton, PairSuggestButton, PairUndoButton, CheckInButton, EvalWaitButton,
                              DrillInfoButton, ExcuseDecisionButton, WrongSpotButton, AlConfirmButton, DrillConfirmButton, FixUndoButton,
-                             DutySignupButton, DaySignupButton, ExodusButton, FlagButton)   # and the 'Post the roster' buttons in the log channel
-    client.add_view(JoinPanel())                 # and the 'Add me to the roster' button
-    client.add_view(IamPanel())                  # and the 'Link my Discord' button
+                             DutySignupButton, DaySignupButton, ExodusButton, FlagButton)
+    client.add_view(JoinPanel())
+    client.add_view(IamPanel())
     for _v in (EvalsPanel, StatusPanel, HallPanel, InfoPanel, RosterPanel, OldInfoButtons, AccountabilityPanel,
-               RoomPanel, DrillPanel, DrillStartPanel, AlPanel, AlAttendancePanel, FlagPanel):   # and the other panels
+               RoomPanel, DrillPanel, DrillStartPanel, AlPanel, AlAttendancePanel, FlagPanel):
         client.add_view(_v())
-    if not _info_checked:   # (once - on_ready also runs after a reconnect)
+    if not _info_checked:
         _info_checked.append(True)
         asyncio.create_task(add_button_to_posted())
         asyncio.create_task(update_info_panels())
@@ -33244,18 +30808,17 @@ async def on_ready():
     if GUILD_ID:
         guild = discord.Object(id=int(GUILD_ID))
         tree.copy_global_to(guild=guild)
-        synced = await tree.sync(guild=guild)  # instant in your server
+        synced = await tree.sync(guild=guild)
     else:
-        synced = await tree.sync()  # global, can take up to an hour to show up
-    CMD_IDS.update({c.name: c.id for c in synced})   # for clickable command links (cmd_link)
-    for g in client.guilds:   # (other servers - the Drill team's: the same commands there too)
+        synced = await tree.sync()
+    CMD_IDS.update({c.name: c.id for c in synced})
+    for g in client.guilds:
         if str(g.id) != GUILD_ID:
             await sync_commands_to(g)
     print(f"Logged in as {client.user}, commands synced")
 
 
 async def sync_commands_to(g):
-    """The commands in another server too. Its own failure never stops the bot."""
     try:
         tree.copy_global_to(guild=discord.Object(id=g.id))
         await tree.sync(guild=discord.Object(id=g.id))
@@ -33271,18 +30834,15 @@ async def on_guild_join(g):
     client.loop.create_task(sync_officer_roles())
 
 
-# ---------------------------------------------------------------- Drill Bot / AL Bot 
-# Optional separate bots, so Drill and AL things come from a bot with that name - their commands, panels and DMs. Same
-# program, same data: each is just another Discord login. No token in .env = that side stays on Roster Bot.
 SIDE_TOKENS = {"drill": os.getenv("DRILL_BOT_TOKEN", "").strip(), "al": os.getenv("AL_BOT_TOKEN", "").strip()}
 SIDE_NAMES = {"drill": "Drill Bot", "al": "AL Bot"}
 SIDE_COMMANDS = {"drill": ["drillteam"], "al": ["alteam"]}
-SHARED_COMMANDS = ["iam"]   # also on Drill Bot / AL Bot (kept on Roster Bot too)
+SHARED_COMMANDS = ["iam"]
 SIDE_PANEL_IDS = {"drill": ("drillpanel:", "drillstart:"), "al": ("alpanel:",)}
 SIDE_MOVED_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "side_panels_moved.json")
-side_clients: dict = {}   # kind -> discord.Client (only the ones with a token)
+side_clients: dict = {}
 side_trees: dict = {}
-side_syncers: dict = {}   # kind -> its 'sync commands in this server' function
+side_syncers: dict = {}
 
 
 def panel_bot(view_cls) -> str | None:
@@ -33290,7 +30850,6 @@ def panel_bot(view_cls) -> str | None:
 
 
 def side_channel(kind, channel_id: int):
-    """That channel as Drill Bot / AL Bot sees it (to post as them), or None (no such bot / it can't see it)."""
     c = side_clients.get(kind)
     if not c or not c.is_ready():
         return None
@@ -33298,7 +30857,6 @@ def side_channel(kind, channel_id: int):
 
 
 async def dm_as(kind: str, user_id, text: str = None, **kw):
-    """A DM from Drill Bot / AL Bot (falls back to Roster Bot if that bot isn't set up or can't reach them)."""
     c = side_clients.get(kind)
     if c and c.is_ready():
         try:
@@ -33319,8 +30877,6 @@ def _side_moved() -> list:
 
 
 async def move_side_panels(kind: str):
-    """Once per bot: Roster Bot's Drill / AL panels are reposted by Drill Bot / AL Bot (same text, same channel) and
-    the old ones deleted - so their buttons answer as the new bot."""
     if kind in _side_moved():
         return
     sc, moved, failed = side_clients[kind], [], []
@@ -33350,7 +30906,7 @@ async def move_side_panels(kind: str):
                         failed.append(f"#{ch.name} ({g.name}): {e}")
             except discord.HTTPException:
                 continue
-    done_ = sorted(set(_side_moved() + [kind]))   # (read BEFORE opening it for writing - that empties it)
+    done_ = sorted(set(_side_moved() + [kind]))
     with _save_open(SIDE_MOVED_FILE, "w", encoding="utf-8") as f:
         json.dump(done_, f)
     await log_change(f"🤖 **{SIDE_NAMES[kind]}** is online: "
@@ -33362,12 +30918,10 @@ async def move_side_panels(kind: str):
 DRILL_PANEL_REV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "panel_rev.json")
 
 
-PANEL_REV = {"drill": "drill-3", "al": "al-2"}   # bump when a panel gains a button -> posted copies are updated once
+PANEL_REV = {"drill": "drill-3", "al": "al-2"}
 
 
 async def refresh_side_panels(c, kind: str):
-    """When the Drill / AL panel gains a button, that bot's posted panels get it (edited in place, same text) - once
-    per change."""
     rev, pre, view_cls = PANEL_REV[kind], ("drillpanel:" if kind == "drill" else "alpanel:"),         (DrillPanel if kind == "drill" else AlPanel)
     try:
         with open(DRILL_PANEL_REV_FILE, encoding="utf-8") as fh:
@@ -33391,7 +30945,7 @@ async def refresh_side_panels(c, kind: str):
                         done.append(f"#{ch.name}")
             except discord.HTTPException:
                 continue
-    try:   # (re-read: the other bot may have written its line meanwhile)
+    try:
         with open(DRILL_PANEL_REV_FILE, encoding="utf-8") as fh:
             st = json.load(fh)
     except Exception:
@@ -33406,7 +30960,7 @@ async def refresh_side_panels(c, kind: str):
 def make_side_bot(kind: str):
     c = discord.Client(intents=intents)
     t = Tree(c)
-    for name in SIDE_COMMANDS[kind]:   # its commands move off Roster Bot onto it
+    for name in SIDE_COMMANDS[kind]:
         cmd = tree.get_command(name)
         if cmd:
             tree.remove_command(name)
@@ -33425,7 +30979,7 @@ def make_side_bot(kind: str):
 
     first = []
 
-    if kind == "al":   # Manage Roles turned on for AL Bot -> its server's roles sync right away
+    if kind == "al":
         @c.event
         async def on_guild_role_update(before, after):
             g = after.guild
@@ -33440,9 +30994,6 @@ def make_side_bot(kind: str):
 
     @c.event
     async def on_ready():
-        # the same buttons work on it (its panels, its DMs' buttons)
-        # every panel / button works on it too - whichever bot posted a panel (e.g. a Join panel in a server only
-        # Drill Bot is in), its buttons answer
         for v in (SkipPanel, JoinPanel, IamPanel, EvalsPanel, StatusPanel, HallPanel, InfoPanel, RosterPanel,
                   OldInfoButtons, AccountabilityPanel, RoomPanel, DrillPanel, DrillStartPanel, AlPanel, AlAttendancePanel,
                   FlagPanel):
@@ -33451,7 +31002,7 @@ def make_side_bot(kind: str):
                             DrillInfoButton, ExcuseDecisionButton, WrongSpotButton, AlConfirmButton, DrillConfirmButton, FixUndoButton,
                             DutySignupButton, DaySignupButton, ExodusButton, FlagButton)
         try:
-            await asyncio.wait_for(client.wait_until_ready(), 120)   # (to know which servers Roster Bot is in)
+            await asyncio.wait_for(client.wait_until_ready(), 120)
         except asyncio.TimeoutError:
             pass
         for g in c.guilds:
@@ -33474,13 +31025,12 @@ def make_side_bot(kind: str):
                 except Exception as e:
                     print("Exodus panel:", repr(e))
             if kind == "drill":
-                try:   # (flag detail sign-up panels posted before: the sign-up buttons + kept up to date)
+                try:
                     await flag_panels_adopt(c)
                 except Exception as e:
                     print("flag detail panels:", repr(e))
 
     async def side_sync(g):
-        """Its commands in that server - /iam only where Roster Bot isn't (no three /iam's side by side)."""
         obj = discord.Object(id=g.id)
         try:
             t.clear_commands(guild=obj)
@@ -33512,8 +31062,8 @@ async def on_guild_remove(g):
 
 
 async def run_all():
-    _LIVE["on"] = True   # (the real bot: old tab names - Drill Reqs / AL Reqs - are renamed when first looked up)
-    async def side(kind, tok):   # a side bot that can't log in never takes Roster Bot down with it
+    _LIVE["on"] = True
+    async def side(kind, tok):
         c = make_side_bot(kind)
         try:
             await c.start(tok)
@@ -33522,7 +31072,7 @@ async def run_all():
             side_clients.pop(kind, None)
             try:
                 await client.wait_until_ready()
-                for name in SIDE_COMMANDS[kind]:   # its commands go back on Roster Bot
+                for name in SIDE_COMMANDS[kind]:
                     cmd = side_trees[kind].get_command(name)
                     if cmd and not tree.get_command(name):
                         tree.add_command(cmd)
