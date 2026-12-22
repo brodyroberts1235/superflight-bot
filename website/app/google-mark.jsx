@@ -1,4 +1,3 @@
-// Google's "G", for the Google buttons.
 export function GoogleMark() {
   return (
     <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true" className="gmark">
