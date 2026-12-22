@@ -1,9 +1,8 @@
-// Signed session cookie: who signed in with Discord. Only the server can read or make one (SESSION_SECRET).
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 
 const COOKIE = "sf_session";
-const MAX_AGE = 60 * 60 * 24 * 14; // two weeks
+const MAX_AGE = 60 * 60 * 24 * 14;
 
 function sign(data) {
   if (!process.env.SESSION_SECRET) throw new Error("SESSION_SECRET isn't set on the website (Vercel environment variables).");
