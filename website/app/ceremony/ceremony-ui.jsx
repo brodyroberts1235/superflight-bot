@@ -15,7 +15,6 @@ async function call(body) {
 
 const label = (e) => (e.action === "rope" ? `roped up: ${e.rope} rope` : `de-roped${e.rope ? ` (${e.rope})` : ""}`);
 
-// the ceremonies, in order: [{date, date_text, entries}]
 function byDate(order) {
   const out = [];
   for (const e of order || []) {
@@ -32,10 +31,10 @@ export default function CeremonyUI({ initial }) {
   const [busy, setBusy] = useState(false);
   const firstDate = (initial.order || []).find((e) => e.date)?.date || "";
   const [form, setForm] = useState({ person: "", action: "rope", rope: "Black", by: "", date: firstDate });
-  const [editing, setEditing] = useState(null);   // entry id whose roper is being changed
+  const [editing, setEditing] = useState(null);
   const [byText, setByText] = useState("");
-  const [dating, setDating] = useState(null);     // entry id whose date is being changed
-  const [moving, setMoving] = useState(null);     // a ceremony's date being moved ("" = the undated group)
+  const [dating, setDating] = useState(null);
+  const [moving, setMoving] = useState(null);
   const [dateText, setDateText] = useState("");
   const names = d.names || [];
   const groups = byDate(d.order);
