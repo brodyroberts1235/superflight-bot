@@ -1,5 +1,3 @@
-"""Roster logic simulator: real bot code, live sheet read ONCE, every write blocked. Applies auto-assign plans to a
-copy of each tab and checks the result with the bot's own roster_errors plus extra invariants."""
 import sys, copy, random, functools, collections, json
 import os; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import gspread
