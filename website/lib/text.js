@@ -1,4 +1,3 @@
-// The bot's replies use Discord formatting (**bold**, `code`, -# small). This turns them into page text.
 import { Fragment } from "react";
 
 function inline(line, k) {
