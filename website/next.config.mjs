@@ -1,6 +1,5 @@
-/** @type {import('next').NextConfig} */
 const securityHeaders = [
-  { key: "X-Frame-Options", value: "DENY" },                       // no other site can put this one in a frame
+  { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
