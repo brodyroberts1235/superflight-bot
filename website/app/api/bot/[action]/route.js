@@ -1,4 +1,3 @@
-// The page's buttons (skip, status, check-in) -> the bot, as the signed-in person.
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/session";
 import { botJson } from "@/lib/bot";
