@@ -1,5 +1,3 @@
-"""(12/10) Settings -> Halls: rename / add / remove run against an in-memory copy of the live roster tabs (read once,
-nothing written to the real sheet), then the result is parsed with the bot's own Layout. Run from bot/."""
 import copy
 import harness, bot
 
@@ -96,7 +94,6 @@ def check(act, hall, new, move_to, names):
         assert houses <= set(names), (act, w.title, houses)
         assert w.valid[:len(names)] == names and set(w.valid[len(names):]) == set(DROPDOWN) - {"Dolan", "Thompson"}, w.valid
         assert bot.cell(lay.grid, lay.header_row, lay.cols["house"]) == " or ".join(names) + "?"
-        # the flights that stay keep their people
         keep = lambda L: sorted((f["hall"], f["flight"], s["pos"], s["name"]) for f in L.flights for s in f["slots"]
                                 if f["hall"].lower() != (hall or "").lower() and s["name"])
         ren = (lambda x: new if act == "rename" and x == hall else x)
@@ -104,7 +101,7 @@ def check(act, hall, new, move_to, names):
         if act == "add" and w.title.startswith("Morning"):
             mine = [f for f in lay.flights if f["hall"] == new]
             assert len(mine) == 26 and all(s["pos"] == "Guide" and not s["name"] for f in mine for s in f["slots"])
-            assert not [f for f in bot.board_flights(lay) if f["hall"] == new]   # all None: not used yet
+            assert not [f for f in bot.board_flights(lay) if f["hall"] == new]
     print(f"{act:7} ok:", lines[0][:90])
     return fake
 
@@ -113,6 +110,5 @@ REAL = bot.book
 check("rename", "Dolan", "Smith", None, ["Smith", "Thompson"])
 f = check("add", None, "Smith", None, ["Dolan", "Thompson", "Smith"])
 check("remove", "Dolan", None, "Thompson", ["Thompson"])
-# Positions: the removed hall's Guide list moved onto the hall its people went to
 bot.book = REAL
 print("hall sim ok")
