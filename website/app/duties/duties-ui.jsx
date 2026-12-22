@@ -105,7 +105,7 @@ export default function DutiesUI({ initial }) {
   const done = byDay.filter((x) => x.past);
   const pickServer = (id) => { setSrv(id); setChan(servers.find((x) => x.id === id)?.suggest || ""); };
   const caps = d.caps || {};
-  const capOf = (n) => (n in caps ? caps[n] : (d.max || 2));   // 0 = no limit
+  const capOf = (n) => (n in caps ? caps[n] : (d.max || 2));
   const noLimit = duties.filter((x) => capOf(x.name) === 0).map((x) => x.name);
   const full = duties.filter((x) => capOf(x.name) > 0 && x.people.length >= capOf(x.name)).map((x) => x.name);
   const allFull = duties.length > 0 && full.length === duties.length;
