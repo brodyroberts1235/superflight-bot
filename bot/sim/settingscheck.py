@@ -1,4 +1,3 @@
-"""(12/10) Every website setting's current value survives text -> parse -> JSON -> back (read-only). Run from bot/."""
 import harness, bot
 n = 0
 for k, label, kind, name, sub, rng, _ in bot.BOT_SETTINGS:
