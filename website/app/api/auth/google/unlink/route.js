@@ -1,4 +1,3 @@
-// "Unlink" on the Sign-in options page (a form post: the session cookie is SameSite=Lax, so other sites can't).
 import { NextResponse } from "next/server";
 import { currentUser } from "@/lib/session";
 import { botJson } from "@/lib/bot";
