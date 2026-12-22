@@ -58,7 +58,6 @@ a { color: var(--accent); }
 .wrap { max-width: 960px; margin: 0 auto; padding: 0 16px; }
 .main { padding-top: 32px; padding-bottom: 40px; min-height: calc(100vh - 140px); }
 
-/* ---- header */
 .top {
   background: var(--navy);
   color: #fff; position: sticky; top: 0; z-index: 10;
@@ -117,7 +116,6 @@ a { color: var(--accent); }
   .who-btn { padding-right: 6px; }
 }
 
-/* ---- type */
 h1 { font-size: 1.9rem; line-height: 1.15; margin: 0 0 8px; letter-spacing: -.02em; font-weight: 800; }
 h2 { font-size: 1.1rem; margin: 0 0 4px; letter-spacing: -.01em; font-weight: 700; }
 .h-sm {
@@ -129,7 +127,6 @@ h2 { font-size: 1.1rem; margin: 0 0 4px; letter-spacing: -.01em; font-weight: 70
 .hint, .small { color: var(--muted); font-size: .9rem; margin: 0 0 14px; }
 code { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: .88em; }
 
-/* ---- page intro */
 .intro { margin-bottom: 22px; }
 .intro h1 { margin: 0; }
 .intro .hint { margin: 6px 0 0; max-width: 68ch; }
@@ -140,7 +137,6 @@ code { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6p
 .chip { font-size: .8rem; font-weight: 650; padding: 4px 11px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
 .chip.soft { background: var(--bg-2); color: var(--muted); font-weight: 550; }
 
-/* ---- cards */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; margin-bottom: 16px; box-shadow: var(--shadow); }
 .card.narrow { max-width: 560px; }
 .block { margin-bottom: 28px; scroll-margin-top: 124px; }
@@ -148,7 +144,6 @@ code { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6p
 .grid .card { margin: 0; }
 @media (min-width: 760px) { .grid { grid-template-columns: 1fr 1fr; } }
 
-/* ---- your spots */
 .sessions { display: grid; gap: 14px; }
 @media (min-width: 640px) { .sessions { grid-template-columns: 1fr 1fr; } }
 .sess {
@@ -179,7 +174,6 @@ code { background: var(--bg-2); border: 1px solid var(--line); border-radius: 6p
 .details dt { color: var(--muted); font-size: .84rem; font-weight: 600; }
 .details dd { margin: 0; font-weight: 500; }
 
-/* ---- forms */
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: .84rem; font-weight: 650; color: var(--muted); }
 .field em { font-weight: 400; font-style: normal; }
 select, input, textarea {
@@ -214,7 +208,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .btn.danger { background: #c0392b; color: #fff; }
 .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-2); box-shadow: none; }
 .btn.discord { background: var(--discord); color: #fff; font-size: 1.05rem; padding: 0 28px; min-height: 54px; }
-/* Google: the same size as the Discord button, in Google's own white style (dark in dark mode) */
+
 .btn.google { background: #fff; color: #1f1f1f; border: 1px solid #747775; box-shadow: none; gap: 10px; }
 .signin-row .btn { font-size: 1.05rem; padding: 0 28px; min-height: 54px; width: 100%; }
 .signin-row { display: flex; flex-direction: column; gap: 10px; max-width: 360px; margin: 0 auto 18px; }
@@ -229,7 +223,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .alert.good { background: var(--green-soft); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
 .alert.bad { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 
-/* ---- check-in (only shows while an event is open) */
 .card.live { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 14%, transparent), var(--shadow); }
 .live-dot { color: var(--accent); display: flex; align-items: center; gap: 8px; }
 .live-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulse 1.6s infinite; }
@@ -237,7 +230,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .checkin { max-width: 360px; }
 .code { font-size: 1.6rem; letter-spacing: .5em; text-align: center; font-variant-numeric: tabular-nums; }
 
-/* ---- rosters */
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .tabs button {
   border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-weight: 650;
@@ -260,7 +252,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
   background: linear-gradient(90deg, var(--bg) 0%, var(--bg-2) 50%, var(--bg) 100%); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
-/* ---- sign-in */
 .hero { max-width: 600px; margin: 0 auto; text-align: center; padding: 48px 0 24px; }
 .hero-logo { width: 84px; height: 84px; border-radius: 20px; margin: 0 auto 18px; display: block; box-shadow: var(--shadow-hi); }
 .hero h1 { font-size: 2.4rem; }
@@ -271,7 +262,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outlin
 .prose p { color: var(--ink); }
 .foot { color: var(--muted); font-size: .8rem; padding: 18px 16px 32px; text-align: center; border-top: 1px solid var(--line); }
 
-/* ---- tools */
 .tool-search { position: relative; margin-bottom: 22px; max-width: 440px; }
 .tool-search input { padding-left: 40px; background: var(--card); box-shadow: var(--shadow); }
 .tool-search svg { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
@@ -312,7 +302,6 @@ textarea { resize: vertical; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* ---- phones: the page tabs sit in a bar at the bottom, in thumb reach */
 @media (max-width: 640px) {
   .brand-text { display: inline; }
   .nav {
@@ -327,7 +316,6 @@ textarea { resize: vertical; }
   .foot { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
 
-/* ---- evaluator priority (drag to reorder) */
 .ev-wrap { display: grid; gap: 16px; align-items: start; }
 @media (min-width: 860px) { .ev-wrap { grid-template-columns: 1fr 300px; } }
 .ev-card { padding: 10px; }
@@ -360,7 +348,6 @@ textarea { resize: vertical; }
 .ev-bar { display: flex; gap: 8px; align-items: center; padding: 12px 6px 4px; flex-wrap: wrap; }
 a.back { text-decoration: none; }
 
-/* ---- pinned tools */
 .tool-wrap { position: relative; display: flex; }
 .tool-wrap .tool { flex: 1; padding-right: 74px; }
 .tool-wrap .tool::after { right: 44px; }
@@ -374,7 +361,6 @@ a.back { text-decoration: none; }
 .tool-wrap.pinned .pin { color: #f2b53a; }
 .pinned-block .group-icon { background: var(--amber-soft); color: #f2b53a; }
 
-/* ---- autofill boxes (names, Discord accounts) */
 .ac { position: relative; width: 100%; }
 .ac-list {
   position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; list-style: none; margin: 0; padding: 4px;
@@ -388,12 +374,11 @@ a.back { text-decoration: none; }
 }
 .ac-list button.on { background: var(--accent-soft); color: var(--accent); }
 .ac-list small { color: var(--muted); font-weight: 450; font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* the autofill list may hang below the form card - don't clip it */
+
 .tool-open { overflow: visible; }
 .tool-open .tool-head { border-radius: var(--radius) var(--radius) 0 0; }
 .card:has(.ac) { overflow: visible; }
 
-/* ---- evaluator priority: Priority (star) at the top, the rest random */
 .ev-sep { list-style: none; font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
   color: var(--muted); padding: 8px 6px 2px; }
 .ev-sep em { text-transform: none; letter-spacing: 0; font-style: normal; font-weight: 500; }
@@ -402,7 +387,6 @@ a.back { text-decoration: none; }
 .ev-star.on { color: #f2b53a; }
 .ev-star:hover { color: #f2b53a; }
 
-/* ---- people picker (several people at once) */
 .field.people, .tool-fields .field.people { grid-column: 1 / -1; }
 .chips-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 2px; }
 .pchip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 6px 4px 11px; border-radius: 99px;
@@ -414,7 +398,6 @@ a.back { text-decoration: none; }
 .link-dark { background: none; border: 0; color: var(--muted); font: inherit; cursor: pointer; }
 .link-dark:hover { color: var(--accent); }
 
-/* ---- History */
 .hist-bar { display: grid; gap: 10px; margin-bottom: 8px; }
 .hist-bar .tool-search { margin-bottom: 0; }
 .hist-kinds { max-width: 560px; }
@@ -450,7 +433,6 @@ a.back { text-decoration: none; }
 .k-log .hist-kind { background: var(--bg-2); }
 .k-log .hist-what { color: var(--muted); font-size: .9rem; }
 
-/* ---- Excuse requests */
 .exc-row { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; background: var(--card);
   border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 12px; box-shadow: var(--shadow); }
 .exc-row.decided { border-left-color: var(--line-2); opacity: .7; }
@@ -458,7 +440,6 @@ a.back { text-decoration: none; }
 .exc-why { margin: 6px 0; font-style: italic; color: var(--ink); white-space: pre-wrap; }
 .exc-toggle { margin: 18px 0 8px; font-weight: 650; }
 
-/* ---- Rope ceremony */
 .cer-wrap { display: grid; gap: 16px; align-items: start; }
 @media (min-width: 900px) { .cer-wrap { grid-template-columns: 1.6fr 1fr; } .cer-wrap > .card:first-child { grid-row: span 2; } }
 .cer-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
@@ -474,7 +455,7 @@ a.back { text-decoration: none; }
 .cer-edit .btn { min-height: 36px; padding: 0 12px; }
 .cer-edit input[type="date"] { min-height: 36px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--bg); color: inherit; font: inherit; }
-/* weekly duties page */
+
 .duty-wrap { display: grid; gap: 16px; }
 .duty-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .duty-card { display: flex; flex-direction: column; gap: 12px; border-top: 4px solid #2e7d32; }
@@ -503,20 +484,16 @@ a.back { text-decoration: none; }
 .cer-sugg li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 10px;
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
 
-/* ---- grouped choices (AL requirements by rope) */
 .seg-group { margin-bottom: 10px; }
 .seg-group-head { font-size: .74rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
   margin: 4px 2px 6px; }
 
-/* pick-several choices use the whole form width */
 .tool-fields fieldset.seg { grid-column: 1 / -1; }
 .duty-panel-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; margin-top: 10px; }
 .duty-rem-form .btn, .duty-panel-form .btn { min-height: 46px; }
 @media (max-width: 700px) { .duty-panel-form { grid-template-columns: 1fr; } }
 
-/* tool forms: as simple as the Weekly duties page */
-main:has(.tool-open) .page-intro { display: none; }            /* (a tool is open: the form is right at the top) */
-.tool-open { max-width: 760px; }
+main:has(.tool-open) .page-intro { display: none; }.tool-open { max-width: 760px; }
 .tool-fields { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
 .tool-fields .field input, .tool-fields .field select, .tool-fields .field textarea { min-height: 46px; }
 .seg-pick .seg-row button { flex: 1 1 0; min-height: 42px; }
@@ -525,12 +502,11 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 .tool-go { width: 100%; min-height: 50px; font-size: 1rem; margin-top: 6px; }
 .tool-result { margin: 0 0 16px; }
 .tool-body .confirm { margin-top: 6px; }
-/* history: the filters on one tidy row of pills */
+
 .hist-bar { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
 .hist-kinds { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .hist-kinds button { white-space: nowrap; }
 
-/* multi-pick lists (requirements, officers): a grid of tick-boxes */
 .chip-field { position: relative; }
 .chip-field legend { display: flex; align-items: center; gap: 8px; width: 100%; }
 .chip-count { margin-left: auto; font-size: .74rem; font-weight: 700; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -555,7 +531,6 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 .chip-group.red { --rope: #e53e3e; } .chip-group.red .chip-group-head { color: #e53e3e; }
 @media (max-width: 520px) { .chip-grid { grid-template-columns: 1fr 1fr; } .chip { font-size: .85rem; } }
 
-/* loading screen (a tab was clicked - its data is on the way) */
 .skel-page { display: grid; gap: 16px; }
 .skel { border-radius: var(--radius); background: linear-gradient(90deg, var(--card) 0%, color-mix(in srgb, var(--card) 70%, var(--line)) 50%, var(--card) 100%);
   background-size: 200% 100%; animation: skel 1.1s ease-in-out infinite; border: 1px solid var(--line); }
@@ -566,7 +541,7 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 .skel-row.short { width: 60%; }
 @keyframes skel { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
-/* weekly duties: change the notify message */
+
 .duty-msg { display: grid; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
 .duty-msg textarea { min-height: 90px; }
 .duty-preview { border-left: 3px solid #2e7d32; padding: 8px 12px; border-radius: 8px; background: var(--card); font-size: .9rem; }
@@ -575,12 +550,10 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 .duty-preview small { color: var(--muted); }
 .duty-msg-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-/* (12/3) who passed each requirement: one row per ticked requirement */
 .each-field .each-row { display: grid; grid-template-columns: minmax(140px, 1fr) 2fr; gap: 10px; align-items: center; margin: 6px 0; }
 .each-field .each-row > span { font-weight: 600; }
 @media (max-width: 560px) { .each-field .each-row { grid-template-columns: 1fr; gap: 4px; } }
 
-/* (12/3) flag detail board */
 .flag-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 6px; }
 .flag-day h3 { margin: 0 0 10px; }
 .flag-day.past { opacity: .6; }
@@ -607,14 +580,12 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 .flag-link { display: inline-block; margin: 0 0 14px; }
 .flag-slot.done { opacity: .75; }
 
-/* home role tags: pills (the tool picker's .chip rules below would otherwise turn them into boxes) */
 .chips .chip { display: inline-block; min-height: 0; padding: 4px 11px; border: 0; border-radius: 99px; cursor: default;
   background: var(--accent-soft); color: var(--accent); font-size: .8rem; font-weight: 650; }
 .chips .chip.soft { background: var(--bg-2); color: var(--muted); font-weight: 550; }
-/* tool tiles: 3 lines of description keeps the grid scannable; the full text shows when the tool opens */
+
 .tool span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* Tools / Teams: quick links to the full pages, and a row to jump between sections */
 .page-links { display: flex; flex-wrap: wrap; gap: 10px; margin: -6px 0 18px; }
 .page-link { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 99px; background: var(--card);
   border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-weight: 650; font-size: .9rem; text-decoration: none; }
@@ -630,7 +601,6 @@ main:has(.tool-open) .page-intro { display: none; }            /* (a tool is ope
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
-/* phones: the roster picture stays readable (wider than the screen, swipe sideways) */
 .pic-hint { display: none; margin: 0; font-size: .8rem; color: var(--muted); text-align: center; }
 @media (max-width: 640px) {
   .pic { overflow-x: auto; -webkit-overflow-scrolling: touch; }
